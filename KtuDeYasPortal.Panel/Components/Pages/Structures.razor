@@ -230,42 +230,49 @@
                                 }
                             </div>
                             <div class="structure-card-actions">
-                                @{ var running = IsLocalPipelineEnabled(s.Id);
-                                   var applied = _appliedModes.GetValueOrDefault(s.Id);
-                                   var desired = _desiredModes.GetValueOrDefault(s.Id); }
-                                <IconActionButton Icon="@(running ? "bi-stop-fill" : "bi-play-fill")"
-                                    Label="@(!_localPipelineStates.ContainsKey(s.Id) ? "Yerel akış durumu okunamadı" : !running ? "Yerel Akış Durduruldu" : $"Yerel Akış Aktif – {ModeLabel(applied)}")"
-                                    Tone="@(running ? "danger" : "success")" OnClick="() => ToggleLocalMenu(s.Id)" />
-                                @if (_localMenu == s.Id) {
-                                    <div class="border rounded p-2 bg-body">
-                                        <label>Yerel akış modu
-                                            <select @key="(s.Id, _modeAttempts.GetValueOrDefault(s.Id))" class="form-select form-select-sm" value="@(applied?.ToString() ?? "")"
-                                                    disabled="@(_savingModes.Contains(s.Id) || !desired.HasValue || !applied.HasValue)"
-                                                    @onchange="e => SetLocalModeAsync(s, bool.Parse(e.Value!.ToString()!))">
-                                                @if (!applied.HasValue) { <option value="">Saha modu okunamadı</option> }
-                                                <option value="False">Sahada Tut</option><option value="True">Sahadan İzle</option>
-                                            </select>
-                                        </label>
-                                        @if (desired.HasValue && desired != applied) {
-                                            <small class="d-block text-warning">Kayıtlı tercih: @ModeLabel(desired). Saha onayı bekleniyor.</small>
-                                            <button class="btn btn-sm btn-outline-secondary" disabled="@_savingModes.Contains(s.Id)" @onclick="() => SetLocalModeAsync(s, desired.Value)">Sahaya tekrar uygula</button>
-                                        }
-                                        @if (running) {
-                                            <button class="btn btn-sm btn-outline-danger" disabled="@_stoppingStructureIds.Contains(s.Id)" @onclick="() => StopStructureSimulationAsync(s.Id)">Yerel akışı durdur</button>
-                                        } else {
-                                            <button class="btn btn-sm btn-outline-success" disabled="@(_startingStructureIds.Contains(s.Id) || GetStartDisabled(s))" @onclick="() => StartStructureSimulationAsync(s.Id)">Yerel akışı başlat</button>
-                                        }
-                                    </div>
+                                @{
+                                    var running = IsLocalPipelineEnabled(s.Id);
+                                    var known = _localPipelineStates.ContainsKey(s.Id);
+                                    var busy = _startingStructureIds.Contains(s.Id) || _stoppingStructureIds.Contains(s.Id) || _savingModes.Contains(s.Id);
                                 }
+                                <div class="d-inline-flex gap-1" role="group" aria-label="Yerel akış">
+                                    <IconActionButton Icon="@(running ? "bi-stop-fill" : "bi-play-fill")"
+                                        Tone="@(running ? "danger" : "success")"
+                                        Label="@(!known ? "Yerel akış durumu okunamadı" : running ? "Yerel akışı durdur" : "Yerel akışı başlat")"
+                                        Disabled="@(!known || busy || (!running && GetStartDisabled(s)))"
+                                        OnClick="() => running ? StopStructureSimulationAsync(s.Id) : StartStructureSimulationAsync(s.Id)" />
+                                    @if (running)
+                                    {
+                                        var applied = _appliedModes.GetValueOrDefault(s.Id);
+                                        var desired = _desiredModes.GetValueOrDefault(s.Id);
+                                        var pending = desired.HasValue && desired != applied;
+                                        var next = pending ? desired : !applied;
+                                        var modeInfo = pending
+                                            ? $"Saha onayı bekleniyor. {ModeLabel(desired)} modunu tekrar uygula"
+                                            : $"Yerel mod: {ModeLabel(applied)}. {ModeLabel(next)} moduna geç";
+                                        <IconActionButton Icon="@(pending || !applied.HasValue ? "bi-question-circle" : applied.Value ? "bi-activity" : "bi-hdd-fill")"
+                                            Tone="@(pending ? "warning" : "primary")"
+                                            Label="@(desired.HasValue ? modeInfo : "Yerel mod bilgisi alınamadı")"
+                                            Disabled="@(busy || !next.HasValue || !desired.HasValue)"
+                                            OnClick="() => SetLocalModeAsync(s, next.GetValueOrDefault())" />
+                                    }
+                                </div>
                                 @if (s.SensorCount > 0) {
                                     var monitoring = _monitoringStates.GetValueOrDefault(s.Id);
                                     var forwardingKnown = _forwardingStates.TryGetValue(s.Id, out var fwActive);
-                                    <IconActionButton Icon="@(monitoring == true ? "bi-eye-fill" : "bi-eye")" Label="@(monitoring == true ? "Merkezden izlemeyi durdur" : "Merkezden izle")" Tone="@(monitoring == true ? "success" : "neutral")" Disabled="@(_savingMonitoring.Contains(s.Id) || !monitoring.HasValue || string.IsNullOrWhiteSpace(s.EdgeApiUrl))" OnClick="() => SetMonitoringAsync(s.Id, s.EdgeApiUrl!, monitoring != true)" />
-                                    @if (forwardingKnown && fwActive) {
-                                        <IconActionButton Icon="bi-cloud-slash" Label="Merkezde tutmayı durdur" Tone="warning" Disabled="_savingForwarding.Contains(s.Id)" OnClick="() => SetStructureForwardingAsync(s.Id, false)" />
-                                    } else {
-                                        <IconActionButton Icon="bi-cloud-arrow-up" Label="@(forwardingKnown ? "Merkezde tut" : "Merkez durumu okunamadı")" Tone="primary" Disabled="@(_savingForwarding.Contains(s.Id) || !forwardingKnown || string.IsNullOrWhiteSpace(s.EdgeApiUrl))" OnClick="() => SetStructureForwardingAsync(s.Id, true)" />
-                                    }
+                                    var transitioning = _startingStructureIds.Contains(s.Id) || _stoppingStructureIds.Contains(s.Id);
+                                    var pausedReason = !known ? "Yerel akış durumu okunamadı" : transitioning ? "Yerel akış durumu güncelleniyor" : !running ? "Yerel akış durduruldu" : null;
+                                    var unavailable = pausedReason is not null || string.IsNullOrWhiteSpace(s.EdgeApiUrl);
+                                    <IconActionButton Icon="@(pausedReason is null && monitoring == true ? "bi-eye-fill" : "bi-eye")"
+                                        Label="@(pausedReason is not null ? $"Merkezden izle: {pausedReason}" : monitoring == true ? "Merkezden izlemeyi durdur" : "Merkezden izle")"
+                                        Tone="@(pausedReason is null && monitoring == true ? "success" : "neutral")"
+                                        Disabled="@(unavailable || _savingMonitoring.Contains(s.Id) || !monitoring.HasValue)"
+                                        OnClick="() => SetMonitoringAsync(s.Id, s.EdgeApiUrl!, monitoring != true)" />
+                                    <IconActionButton Icon="@(pausedReason is not null ? "bi-cloud" : fwActive ? "bi-cloud-slash" : "bi-cloud-arrow-up")"
+                                        Label="@(pausedReason is not null ? $"Merkezde tut: {pausedReason}" : !forwardingKnown ? "Merkez durumu okunamadı" : fwActive ? "Merkezde tutmayı durdur" : "Merkezde tut")"
+                                        Tone="@(pausedReason is not null ? "neutral" : fwActive ? "warning" : "primary")"
+                                        Disabled="@(unavailable || _savingForwarding.Contains(s.Id) || !forwardingKnown)"
+                                        OnClick="() => SetStructureForwardingAsync(s.Id, !fwActive)" />
                                 }
                                 <IconActionButton Icon="bi-file-earmark-zip" Label="Saha ZIP’ini indir" Tone="neutral" OnClick="() => DownloadSavedPackageAsync(s.Id)" />
                             </div>
@@ -1510,11 +1517,8 @@
     private Dictionary<Guid, bool> _localPipelineStates = new();
     private Dictionary<Guid, Dictionary<string, EdgeDeviceLifecycleState>> _deviceLifecycleStates = new();
     private sealed record StructureRoutingConfiguration(bool MonitoringEnabled, bool ForwardingEnabled, bool? LocalMonitoringEnabled);
-    private Guid? _localMenu;
     private readonly Dictionary<Guid,bool?> _desiredModes = new(), _appliedModes = new();
-    private readonly Dictionary<Guid, int> _modeAttempts = new();
     private readonly HashSet<Guid> _savingModes = new();
-    private void ToggleLocalMenu(Guid id) => _localMenu = _localMenu == id ? null : id;
     private static string ModeLabel(bool? value) => value switch { true => "Sahadan İzle", false => "Sahada Tut", null => "Mod okunamadı" };
     private async Task SetLocalModeAsync(Structure s, bool enabled)
     {
@@ -1533,7 +1537,7 @@
             SetStatus($"Yerel akış modu: {ModeLabel(enabled)}", "info");
         }
         catch (Exception ex) { _simulationErrorMessage = $"Yerel akış modu doğrulanamadı: {ex.Message}"; }
-        finally { _savingModes.Remove(s.Id); _modeAttempts[s.Id] = _modeAttempts.GetValueOrDefault(s.Id) + 1; }
+        finally { _savingModes.Remove(s.Id); }
     }
     private string _simulationStatusAlertClass = "alert-success";
     private string _simulationStatusIcon = "bi-play-circle";

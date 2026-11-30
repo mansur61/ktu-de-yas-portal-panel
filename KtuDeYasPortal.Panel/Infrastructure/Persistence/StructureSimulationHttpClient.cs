@@ -8,6 +8,7 @@ public interface IStructureSimulationClient
     Task CaptureCameraAsync(string edgeApiUrl, Guid structureId, string deviceId, CancellationToken ct = default);
     Task<EdgeLifecycleState> GetStateAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default);
     Task StartAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default);
+    Task SyncLocalModeAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default);
     Task StopAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default);
     Task SetMonitoringAsync(string edgeApiUrl, Guid structureId, bool enabled, CancellationToken ct = default);
     Task SetForwardingAsync(string edgeApiUrl, Guid structureId, bool enabled, CancellationToken ct = default);
@@ -25,6 +26,7 @@ public sealed class EdgeLifecycleState
     public Guid StructureId { get; init; }
     public bool? MonitoringEnabled { get; init; }
     public bool LocalPipelinesEnabled { get; init; }
+    public bool? LocalMonitoringEnabled { get; init; }
     public bool ForwardingEnabled { get; init; }
     public Dictionary<string, EdgeDeviceLifecycleState> DeviceStates { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -54,6 +56,13 @@ public sealed class StructureSimulationHttpClient : IStructureSimulationClient
         using var http = CreateEdgeClient(edgeApiUrl);
         var state = await http.GetFromJsonAsync<EdgeLifecycleState>($"api/edge/lifecycle/{structureId}", ct);
         return state ?? throw new InvalidOperationException("Edge lifecycle durumu boş döndü.");
+    }
+
+    public async Task SyncLocalModeAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default)
+    {
+        using var http = CreateEdgeClient(edgeApiUrl);
+        using var response = await http.PostAsync($"api/edge/lifecycle/local-monitoring/{structureId}/sync", null, ct);
+        response.EnsureSuccessStatusCode();
     }
 
     public async Task StartAsync(string edgeApiUrl, Guid structureId, CancellationToken ct = default)

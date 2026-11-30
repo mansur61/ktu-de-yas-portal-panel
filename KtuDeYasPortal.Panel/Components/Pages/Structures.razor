@@ -230,10 +230,32 @@
                                 }
                             </div>
                             <div class="structure-card-actions">
-                                @if (IsLocalPipelineEnabled(s.Id)) {
-                                    <IconActionButton Icon="bi-stop-fill" Label="Saha yerel akışını durdur" Tone="danger" Disabled="_stoppingStructureIds.Contains(s.Id)" OnClick="() => StopStructureSimulationAsync(s.Id)" />
-                                } else {
-                                    <IconActionButton Icon="bi-play-fill" Label="@GetStartTooltip(s)" Tone="success" Disabled="@(_startingStructureIds.Contains(s.Id) || GetStartDisabled(s))" OnClick="() => StartStructureSimulationAsync(s.Id)" />
+                                @{ var running = IsLocalPipelineEnabled(s.Id);
+                                   var applied = _appliedModes.GetValueOrDefault(s.Id);
+                                   var desired = _desiredModes.GetValueOrDefault(s.Id); }
+                                <IconActionButton Icon="@(running ? "bi-stop-fill" : "bi-play-fill")"
+                                    Label="@(!_localPipelineStates.ContainsKey(s.Id) ? "Yerel akış durumu okunamadı" : !running ? "Yerel Akış Durduruldu" : $"Yerel Akış Aktif – {ModeLabel(applied)}")"
+                                    Tone="@(running ? "danger" : "success")" OnClick="() => ToggleLocalMenu(s.Id)" />
+                                @if (_localMenu == s.Id) {
+                                    <div class="border rounded p-2 bg-body">
+                                        <label>Yerel akış modu
+                                            <select @key="(s.Id, _modeAttempts.GetValueOrDefault(s.Id))" class="form-select form-select-sm" value="@(applied?.ToString() ?? "")"
+                                                    disabled="@(_savingModes.Contains(s.Id) || !desired.HasValue || !applied.HasValue)"
+                                                    @onchange="e => SetLocalModeAsync(s, bool.Parse(e.Value!.ToString()!))">
+                                                @if (!applied.HasValue) { <option value="">Saha modu okunamadı</option> }
+                                                <option value="False">Sahada Tut</option><option value="True">Sahadan İzle</option>
+                                            </select>
+                                        </label>
+                                        @if (desired.HasValue && desired != applied) {
+                                            <small class="d-block text-warning">Kayıtlı tercih: @ModeLabel(desired). Saha onayı bekleniyor.</small>
+                                            <button class="btn btn-sm btn-outline-secondary" disabled="@_savingModes.Contains(s.Id)" @onclick="() => SetLocalModeAsync(s, desired.Value)">Sahaya tekrar uygula</button>
+                                        }
+                                        @if (running) {
+                                            <button class="btn btn-sm btn-outline-danger" disabled="@_stoppingStructureIds.Contains(s.Id)" @onclick="() => StopStructureSimulationAsync(s.Id)">Yerel akışı durdur</button>
+                                        } else {
+                                            <button class="btn btn-sm btn-outline-success" disabled="@(_startingStructureIds.Contains(s.Id) || GetStartDisabled(s))" @onclick="() => StartStructureSimulationAsync(s.Id)">Yerel akışı başlat</button>
+                                        }
+                                    </div>
                                 }
                                 @if (s.SensorCount > 0) {
                                     var monitoring = _monitoringStates.GetValueOrDefault(s.Id);
@@ -1487,7 +1509,32 @@
     private readonly HashSet<Guid> _savingMonitoring = new();
     private Dictionary<Guid, bool> _localPipelineStates = new();
     private Dictionary<Guid, Dictionary<string, EdgeDeviceLifecycleState>> _deviceLifecycleStates = new();
-    private sealed record StructureRoutingConfiguration(bool MonitoringEnabled, bool ForwardingEnabled);
+    private sealed record StructureRoutingConfiguration(bool MonitoringEnabled, bool ForwardingEnabled, bool? LocalMonitoringEnabled);
+    private Guid? _localMenu;
+    private readonly Dictionary<Guid,bool?> _desiredModes = new(), _appliedModes = new();
+    private readonly Dictionary<Guid, int> _modeAttempts = new();
+    private readonly HashSet<Guid> _savingModes = new();
+    private void ToggleLocalMenu(Guid id) => _localMenu = _localMenu == id ? null : id;
+    private static string ModeLabel(bool? value) => value switch { true => "Sahadan İzle", false => "Sahada Tut", null => "Mod okunamadı" };
+    private async Task SetLocalModeAsync(Structure s, bool enabled)
+    {
+        if (!_savingModes.Add(s.Id)) return;
+        try {
+            using var client = ImageClients.CreateClient("timeseries-api");
+            using var response = await client.PutAsJsonAsync($"api/structures/{s.Id}/local-monitoring", new { enabled });
+            response.EnsureSuccessStatusCode();
+            _desiredModes[s.Id] = enabled;
+            _appliedModes[s.Id] = null;
+            await StructureSimClient.SyncLocalModeAsync(s.EdgeApiUrl!, s.Id);
+            var state = await StructureSimClient.GetStateAsync(s.EdgeApiUrl!, s.Id);
+            _appliedModes[s.Id] = state.StructureId == s.Id ? state.LocalMonitoringEnabled : null;
+            if (_appliedModes[s.Id] != enabled)
+                throw new InvalidOperationException("Sahadaki mod kayıtlı tercihle eşleşmedi.");
+            SetStatus($"Yerel akış modu: {ModeLabel(enabled)}", "info");
+        }
+        catch (Exception ex) { _simulationErrorMessage = $"Yerel akış modu doğrulanamadı: {ex.Message}"; }
+        finally { _savingModes.Remove(s.Id); _modeAttempts[s.Id] = _modeAttempts.GetValueOrDefault(s.Id) + 1; }
+    }
     private string _simulationStatusAlertClass = "alert-success";
     private string _simulationStatusIcon = "bi-play-circle";
 
@@ -2130,6 +2177,8 @@
             return;
 
         _localPipelineStates.Clear();
+        _desiredModes.Clear();
+        _appliedModes.Clear();
         _deviceLifecycleStates.Clear();
         var edgeStructures = _structures
             .Where(structure => !string.IsNullOrWhiteSpace(structure.EdgeApiUrl))
@@ -2160,6 +2209,7 @@
         {
             if (result.Configuration is not null)
             {
+                _desiredModes[result.Id] = result.Configuration.LocalMonitoringEnabled;
                 if (_monitoringStates.GetValueOrDefault(result.Id) == result.Configuration.MonitoringEnabled)
                     _userModifiedMonitoring.Remove(result.Id);
                 if (!_userModifiedMonitoring.Contains(result.Id))
@@ -2199,6 +2249,7 @@
             if (result.Success && result.State is not null)
             {
                 _localPipelineStates[result.Id] = result.State.LocalPipelinesEnabled;
+                _appliedModes[result.Id] = result.State.LocalMonitoringEnabled;
                 _deviceLifecycleStates[result.Id] = result.State.DeviceStates;
             }
         }

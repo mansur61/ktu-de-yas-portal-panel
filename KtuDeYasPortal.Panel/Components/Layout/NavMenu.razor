@@ -1,8 +1,9 @@
 @implements IDisposable
+@inject PanelBranding Branding
 @inject AlertState AlertState
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Authentication
 @using System.Security.Claims
-<a class="dy-brand" href="/"><span class="dy-brand-symbol" aria-hidden="true"><img src="/institutional-logo" alt="" /></span><span><strong>DE-YAS</strong><small>YÖNETİM PANELİ</small></span></a>
+<a class="dy-brand" href="/"><span class="dy-brand-symbol" aria-hidden="true"><img src="@Branding.LogoUrl" alt="" /></span><span style="min-width:0;overflow-wrap:anywhere"><strong>@(Headings.UsePanelHeadings ? Headings.PanelTitle : Headings.InstitutionalTitle)</strong><small>@(Headings.UsePanelHeadings ? Headings.PanelSubtitle : Headings.InstitutionalSubtitle)</small></span></a>
 <button class="dy-mobile-toggle" @onclick="() => _expanded = !_expanded" aria-expanded="@_expanded" aria-label="Gezinme menüsünü aç veya kapat">Menü</button>
 <nav class="dy-nav @(_expanded ? "" : "collapsed")" aria-label="Ana gezinme">
     <div class="dy-nav-label">BARAJ VE SENSÖR YÖNETİMİ</div>
@@ -22,7 +23,20 @@
     private bool _expanded = true;
     private ClaimsPrincipal _user = new(new ClaimsIdentity());
     private bool Can(string permission) => _user.HasClaim("permission","platform.admin") || _user.HasClaim("permission",permission);
-    protected override async Task OnInitializedAsync() { AlertState.OnFieldAlertReceived += HandleAlert; _user=(await Authentication.GetAuthenticationStateAsync()).User; }
+    private MenuHeadings Headings => Branding.Current;
+    protected override async Task OnInitializedAsync()
+    {
+        Branding.Changed += HandleBranding;
+        AlertState.OnFieldAlertReceived += HandleAlert;
+        _user = (await Authentication.GetAuthenticationStateAsync()).User;
+        try { await Branding.LoadAsync(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
+    }
+    private void HandleBranding() => _ = InvokeAsync(StateHasChanged);
     private void HandleAlert(FieldAlert alert) => _ = InvokeAsync(StateHasChanged);
-    public void Dispose() => AlertState.OnFieldAlertReceived -= HandleAlert;
+    public void Dispose()
+    {
+        AlertState.OnFieldAlertReceived -= HandleAlert;
+        Branding.Changed -= HandleBranding;
+    }
 }

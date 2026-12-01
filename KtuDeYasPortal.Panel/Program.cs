@@ -18,6 +18,7 @@ if (builder.Environment.IsDevelopment() && builder.Configuration["Panel:TokenPat
 builder.Services.AddScoped<DeYas.DigitalTwin.IDigitalTwinSource, PanelTwinSource>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<PanelApiClients>();
+builder.Services.AddScoped<PanelBranding>();
 builder.Services.AddScoped<PanelAccess>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthorization(options =>

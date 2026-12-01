@@ -25,7 +25,7 @@
 
 <div class="card shadow-sm mb-3"><div class="card-body"><CompactFilterBar>
     <div class="col-lg-3 col-md-6"><label class="form-label small">Yapı</label><select class="form-select" @bind="_structureId" @bind:after="OnStructureFilterChanged"><option value="">Tüm yapılar</option>@foreach (var item in _structures) { <option value="@item.Id">@item.Name</option> }</select></div>
-    <div class="col-lg-3 col-md-6"><label class="form-label small">Kamera</label><select class="form-select" @bind="_deviceId" @bind:after="StopLiveAsync"><option value="">Tüm kameralar</option>@foreach (var item in Cameras) { <option value="@item.DeviceId">@item.EffectiveDisplayName (@item.DeviceId)</option> }</select></div>
+    <div class="col-lg-3 col-md-6"><label class="form-label small">Kamera</label><select class="form-select" @bind="_deviceId" @bind:after="OnCameraFilterChanged"><option value="">Tüm kameralar</option>@foreach (var item in Cameras) { <option value="@item.DeviceId">@item.EffectiveDisplayName (@item.DeviceId)</option> }</select></div>
     @if (_tab == MediaTab.Archive)
     {
     <div class="col-lg-2 col-md-6"><label class="form-label small">Arşiv başlangıcı</label><input class="form-control" type="datetime-local" @bind="_from" /></div>
@@ -97,7 +97,15 @@ else if (_tab == MediaTab.Archive && _error is null) {
                 @if (CanProtect(asset))
                 {
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => ToggleProtectionAsync(asset)">@(asset.IsProtected ? "Korumayı kaldır" : "Araştırma için koru")</button>
-                    <button class="btn btn-sm btn-outline-danger" disabled="@(asset.IsProtected || _deleting)" title="@(asset.IsProtected ? "Silmek için önce korumayı kaldırın" : "Video kaydını sil")" aria-label="Video kaydını sil" @onclick="() => DeleteAsync(asset)"><i class="bi bi-trash"></i></button>
+                    <button class="btn btn-sm btn-outline-danger" disabled="@(asset.IsProtected || _deleting)" title="@(asset.IsProtected ? "Silmek için önce korumayı kaldırın" : "Video kaydını sil")" aria-label="Video kaydını sil" commandfor="@($"delete-{asset.Id}")" command="show-modal"><i class="bi bi-trash"></i></button>
+                    <dialog id="@($"delete-{asset.Id}")" class="archive-delete-dialog" aria-labelledby="@($"delete-title-{asset.Id}")" aria-describedby="@($"delete-message-{asset.Id}")">
+                        <h5 id="@($"delete-title-{asset.Id}")">Video kaydı silinsin mi?</h5>
+                        <p id="@($"delete-message-{asset.Id}")"><strong>@CameraName(asset)</strong> · @asset.CapturedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss") tarihli kayıt kalıcı olarak silinecek.</p>
+                        <form method="dialog" class="d-flex justify-content-end gap-2">
+                            <button type="submit" class="btn btn-outline-secondary" autofocus>Vazgeç</button>
+                            <button type="submit" class="btn btn-danger" disabled="@(asset.IsProtected || _deleting)" @onclick="() => DeleteAsync(asset)">Kaydı sil</button>
+                        </form>
+                    </dialog>
                 }
             </Actions>
         </MediaArchiveCard>
@@ -217,6 +225,7 @@ else if (_tab == MediaTab.Archive && _error is null) {
             _structureId = QueryStructureId!.Value.ToString();
             if (Cameras.Any(c => c.DeviceId == QueryDeviceId)) _deviceId = QueryDeviceId!;
         }
+        await LoadArchiveCountAsync();
     }
 
     private async Task LoadCamerasAsync()
@@ -232,7 +241,31 @@ else if (_tab == MediaTab.Archive && _error is null) {
         }
     }
 
-    private Task RefreshAsync() => _tab == MediaTab.Archive ? LoadAsync() : LoadCamerasAsync();
+    private async Task RefreshAsync()
+    {
+        if (_tab == MediaTab.Archive) { await LoadAsync(); return; }
+        await LoadCamerasAsync();
+        if (_tab == MediaTab.Live) await LoadArchiveCountAsync();
+    }
+
+    private Task<MediaArchivePage> QueryArchiveAsync(string? cursor, int size) =>
+        MediaArchive.ListPageAsync(_structureId, _deviceId, _from?.ToUniversalTime(),
+            _to?.ToUniversalTime(), "video", cursor, size);
+
+    private async Task LoadArchiveCountAsync()
+    {
+        var generation = ++_loadGeneration;
+        _archiveTotalCount = null;
+        try
+        {
+            var result = await QueryArchiveAsync(null, 1);
+            if (generation == _loadGeneration) _archiveTotalCount = result.TotalCount;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException or System.IO.InvalidDataException)
+        {
+            // Canlı görüntü arşiv servisinden bağımsız çalışır.
+        }
+    }
 
     private async Task LoadAsync()
     {
@@ -249,9 +282,7 @@ else if (_tab == MediaTab.Archive && _error is null) {
         _error = null;
         try
         {
-            var result = await MediaArchive.ListPageAsync(
-                _structureId, _deviceId, _from?.ToUniversalTime(), _to?.ToUniversalTime(),
-                "video", cursor, ArchivePageSize);
+            var result = await QueryArchiveAsync(cursor, ArchivePageSize);
             if (generation != _loadGeneration) return false;
             _assets = result.Items.Where(a => a.Kind == "video").ToList();
             _thumbnails.Clear();
@@ -284,9 +315,15 @@ else if (_tab == MediaTab.Archive && _error is null) {
     }
     private async Task OnStructureFilterChanged()
     {
-        await StopLiveAsync();
         if (!Cameras.Any(camera => camera.DeviceId == _deviceId)) _deviceId = string.Empty;
-        _archiveTotalCount = null; _assets = [];
+        await OnCameraFilterChanged();
+    }
+
+    private async Task OnCameraFilterChanged()
+    {
+        await StopLiveAsync();
+        if (_tab == MediaTab.Archive) await LoadAsync();
+        else await LoadArchiveCountAsync();
     }
     private async Task SelectTabAsync(MediaTab tab)
     {
@@ -300,8 +337,8 @@ else if (_tab == MediaTab.Archive && _error is null) {
         }
         else
         {
-            _loadGeneration++;
             _loading = false;
+            await LoadArchiveCountAsync();
         }
     }
     private async Task OpenAsync(MediaAsset asset) { _selected = asset; _previewUrl = null; _previewError = null; _previewLoading = true; try { _previewUrl = await MediaArchive.GetPresignedUrlAsync(asset.Bucket, asset.ObjectKey); } catch { _previewError = "Kayıt açılırken merkezi arşive ulaşılamadı. Birkaç saniye sonra yeniden deneyin."; } finally { _previewLoading = false; } }
@@ -318,7 +355,6 @@ else if (_tab == MediaTab.Archive && _error is null) {
     private async Task DeleteAsync(MediaAsset asset)
     {
         if (_deleting || asset.IsProtected || !CanProtect(asset)) return;
-        if (!await JS.InvokeAsync<bool>("confirm", $"{CameraName(asset)} video kaydı kalıcı olarak silinsin mi?")) return;
         _deleting = true;
         try { await MediaArchive.DeleteAsync(asset); await LoadAsync(); }
         catch { _error = "Video silinemedi. Kayıt korumasını, yetkinizi ve arşiv bağlantısını kontrol edin."; }

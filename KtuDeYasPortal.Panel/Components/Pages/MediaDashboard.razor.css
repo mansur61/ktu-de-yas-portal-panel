@@ -2,3 +2,17 @@
 .archive-protection-info:focus-visible{outline:2px solid #8c6c16;outline-offset:3px}
 .archive-protection-help{max-width:min(360px,calc(100vw - 32px));border:1px solid #dce3e8;border-radius:12px;padding:20px;background:#fff;color:#243e49;box-shadow:0 12px 40px #102c4026}
 .archive-protection-help p{margin:10px 0 0;line-height:1.6}
+
+.archive-delete-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(28rem, calc(100vw - 2rem));
+    height: fit-content;
+    border: 1px solid #dce3e8;
+    border-radius: 12px;
+    padding: 1.5rem;
+    box-shadow: 0 12px 40px #102c4033;
+}
+.archive-delete-dialog::backdrop { background: rgb(16 35 45 / 55%); }
+.archive-delete-dialog p { margin: 1rem 0 1.5rem; overflow-wrap: anywhere; }

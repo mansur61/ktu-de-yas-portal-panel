@@ -1,0 +1,24 @@
+@page "/field-hosts"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
+@using DeYas.Contracts
+@inject PanelApiClients Clients
+
+<KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
+<section class="settings-page-content"><h1>Saha bilgisayarları</h1>
+<p>Çalışan ajanlar bu bilgisayar listesine otomatik eklenir.</p>
+<details><summary>Windows yerel ajanı için kurulum anahtarı oluştur</summary><div class="card p-4"><label>Bilgisayar adı<input class="form-control" maxlength="120" @bind="name" /></label>
+<button class="btn btn-primary mt-3" disabled="@(busy || string.IsNullOrWhiteSpace(name))" @onclick="Register">Bilgisayarı kaydet</button>
+@if(result is not null){<p>Kurulum anahtarı yalnızca burada gösterilir.</p><pre>FIELD_HOST_ID=@result.Id
+FIELD_HOST_TOKEN=@result.Token</pre>}
+@if(message is not null){<p role="status">@message</p>}</div></details>
+<ul>@foreach(var host in hosts){<li>@host.Name · @host.StructureName</li>}</ul></section>
+@code {
+    List<HostStatus> hosts=[]; string name=""; string? message; HostRegistration? result; bool busy;
+    protected override async Task OnInitializedAsync(){try{await Refresh();}catch(HttpRequestException){message="Bilgisayar listesi alınamadı.";}}
+    async Task Refresh()=>hosts=await Clients.CreateClient("timeseries-api").GetFromJsonAsync<List<HostStatus>>("api/field-health") ?? [];
+    async Task Register(){if(busy)return; busy=true; result=null;
+        try {using var response=await Clients.CreateClient("timeseries-api").PostAsJsonAsync("api/field-health",new RegisterHost(null,name));response.EnsureSuccessStatusCode();result=await response.Content.ReadFromJsonAsync<HostRegistration>();name="";await Refresh();}
+        catch(HttpRequestException){message="Bilgisayar kaydedilemedi.";}finally{busy=false;}
+    }
+}

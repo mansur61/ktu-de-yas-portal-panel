@@ -1,0 +1,54 @@
+@page "/documents"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
+@using DeYas.Contracts
+@inject PanelApiClients Clients
+@inject StructureUseCases Structures
+<KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
+<section class="settings-page-content"><h1>Belgeler</h1>
+<nav class="nav nav-tabs">
+@foreach(var tab in new[]{"sensor","node-red"}){
+    <button class="nav-link @(tab==input.Kind?"active":"")" disabled="@busy" @onclick="()=>Switch(tab)">@(tab=="sensor"?"Sensör belgeleri":"Node-RED çalışmaları")</button>
+}</nav>
+@if(message is not null){<p role="status">@message</p>}
+<EditForm Model="input" OnValidSubmit="Save" class="card p-4 mb-4" @key="input"><DataAnnotationsValidator/><ValidationSummary/>
+<fieldset disabled="@busy"><div class="row g-3">
+<label class="col-md-6">Yapı<select class="form-select" @bind="input.StructureId" @bind:after="LoadSensors"><option value="@Guid.Empty">Yapı seçin</option>@foreach(var s in structures){<option value="@s.Id">@s.Name</option>}</select></label>
+@if(input.Kind=="sensor"){
+<label class="col-md-6">Sensör<select class="form-select" @bind="input.SensorId"><option value="">Sensör seçin</option>@foreach(var s in sensors.Where(s=>s.IsActive)){<option value="@s.SensorId">@s.EffectiveDisplayName · @s.DeviceId</option>}</select></label>
+}
+<label class="col-md-6">Belge başlığı<InputText class="form-control" @bind-Value="input.Title"/></label>
+@if(input.Kind=="sensor"){
+<label class="col-md-6">Tedarikçi<InputText class="form-control" @bind-Value="input.Supplier"/></label>
+<label class="col-md-6">IP veya sunucu adı<InputText class="form-control" @bind-Value="input.Address"/></label>
+<label class="col-md-6">Port<InputNumber class="form-control" @bind-Value="input.Port"/></label>
+<label class="col-md-6">Kullanıcı adı<InputText class="form-control" autocomplete="off" @bind-Value="input.Username"/></label>
+<label class="col-md-6">Şifre<InputText class="form-control" type="password" autocomplete="new-password" @bind-Value="input.Password"/></label>
+}
+<label class="col-12">Ek bilgiler<InputTextArea class="form-control" @bind-Value="input.Notes"/></label>
+<label class="col-12">@(input.Kind=="sensor"?"Fatura veya ek dosya":"Node-RED flow JSON") · en fazla 5 MiB<InputFile class="form-control" OnChange="Attach"/></label>
+</div><button class="btn btn-primary mt-3" disabled="@(uploading || input.StructureId==Guid.Empty)">Belgeyi kaydet</button></fieldset></EditForm>
+<DocumentArchive Kind="@input.Kind" Revision="revision" List="Load" Read="Open" /></section>
+@code {
+    List<Structure> structures=[];List<StructureSensor> sensors=[];
+    DocumentInput input=new(); bool busy,uploading; int revision; string? message;
+    HttpClient Api()=>Clients.CreateClient("timeseries-api");
+    Task<List<ArchiveEntry>?> Load(string kind)=>Api().GetFromJsonAsync<List<ArchiveEntry>>($"api/portal-documents?kind={kind}");
+    Task<DocumentInput?> Open(Guid id)=>Api().GetFromJsonAsync<DocumentInput>($"api/portal-documents/{id}");
+    protected override async Task OnInitializedAsync(){try {structures=await Structures.GetAllAsync();}catch(HttpRequestException){message="Yapılar alınamadı.";}}
+    void Switch(string kind){input=new(){Kind=kind}; sensors=[];message=null;}
+    async Task LoadSensors(){var id=input.StructureId;input.SensorId=null;sensors=[];if(id==Guid.Empty || input.Kind!="sensor")return;
+        try {var structure=await Structures.GetByIdAsync(id);if(input.StructureId==id)sensors=structure?.Sensors ?? [];}
+        catch(HttpRequestException){message="Sensörler alınamadı.";}
+    }
+    async Task Attach(InputFileChangeEventArgs e){var model=input;uploading=true;model.Attachment=null;model.FileName=null;
+        try {using var stream=e.File.OpenReadStream(5*1024*1024);using var buffer=new MemoryStream();await stream.CopyToAsync(buffer);model.Attachment=buffer.ToArray();model.FileName=e.File.Name;message=null;}
+        catch(IOException){message="Dosya okunamadı. Boyut sınırı 5 MiB.";}finally{uploading=false;}
+    }
+    async Task Save(){if(busy || uploading)return;busy=true;
+        try {using var response=await Api().PostAsJsonAsync("api/portal-documents",input);
+            if(!response.IsSuccessStatusCode){message=response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable ? "Belge şifreleme anahtarı yapılandırılmalı (PORTAL_DOCUMENTS_KEY)." : $"Belge kaydedilemedi ({(int)response.StatusCode}).";return;}
+            Switch(input.Kind);revision++;message="Belge kaydedildi.";
+        }catch(HttpRequestException){message="Belge servisine ulaşılamadı.";}finally{busy=false;}
+    }
+}

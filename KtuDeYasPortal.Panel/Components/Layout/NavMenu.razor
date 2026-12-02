@@ -1,4 +1,5 @@
 @implements IDisposable
+@inject PanelMenuNames Menus
 @inject PanelBranding Branding
 @inject AlertState AlertState
 @inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Authentication
@@ -7,17 +8,17 @@
 <button class="dy-mobile-toggle" @onclick="() => _expanded = !_expanded" aria-expanded="@_expanded" aria-label="Gezinme menüsünü aç veya kapat">Menü</button>
 <nav class="dy-nav @(_expanded ? "" : "collapsed")" aria-label="Ana gezinme">
     <div class="dy-nav-label">BARAJ VE SENSÖR YÖNETİMİ</div>
-    @if (Can("menu.structures")) { <NavLink href="structures"><span class="bi bi-building" aria-hidden="true"></span>Barajlar ve Saha Kurulumu</NavLink> }
-    @if (Can("menu.sensors")) { <NavLink href="sensor-assignment"><span class="bi bi-diagram-3" aria-hidden="true"></span>Sensör Envanteri</NavLink> }
-    @if (Can("baraj.sensor-setup")) { <NavLink href="sensor-setup"><span class="bi bi-check2-circle" aria-hidden="true"></span>Bağlantı ve Kurulum Kontrolü</NavLink> }
+    @if (Can("menu.structures")) { <NavLink href="structures"><span class="bi bi-building" aria-hidden="true"></span>@Menus.Caption("panel-structures") </NavLink> }
+    @if (Can("menu.sensors")) { <NavLink href="sensor-assignment"><span class="bi bi-diagram-3" aria-hidden="true"></span>@Menus.Caption("panel-sensor-assignment") </NavLink> }
+    @if (Can("baraj.sensor-setup")) { <NavLink href="sensor-setup"><span class="bi bi-check2-circle" aria-hidden="true"></span>@Menus.Caption("panel-sensor-setup") </NavLink> }
     <div class="dy-nav-label">İZLEME</div>
-    @if (Can("menu.digital-twin")) { <NavLink href="digital-twin"><span class="bi bi-box" aria-hidden="true"></span>Dijital İkiz</NavLink> }
-    @if (Can("menu.dashboard")) { <NavLink href="sensor-dashboard"><span class="bi bi-activity" aria-hidden="true"></span>Ölçümler ve Grafikler</NavLink> }
-    @if (Can("menu.alerts")) { <NavLink href="field-alerts"><span class="bi bi-bell" aria-hidden="true"></span>Sahadan Gelen Alarmlar @if (AlertState.FieldAlertCount > 0) { <span class="badge bg-warning text-dark">@AlertState.FieldAlertCount</span> }</NavLink> }
-    @if (Can("menu.alerts")) { <NavLink href="stakeholder-alerts"><span class="bi bi-chat-square-text" aria-hidden="true"></span>İletilen İncelemeler</NavLink> }
-    @if (Can("platform.admin")) { <NavLink href="support-requests"><span class="bi bi-life-preserver" aria-hidden="true"></span>Destek Talepleri</NavLink> }
+    @if (Can("menu.digital-twin")) { <NavLink href="digital-twin"><span class="bi bi-box" aria-hidden="true"></span>@Menus.Caption("panel-digital-twin") </NavLink> }
+    @if (Can("menu.dashboard")) { <NavLink href="sensor-dashboard"><span class="bi bi-activity" aria-hidden="true"></span>@Menus.Caption("panel-sensor-dashboard") </NavLink> }
+    @if (Can("menu.alerts")) { <NavLink href="field-alerts"><span class="bi bi-bell" aria-hidden="true"></span>@Menus.Caption("panel-field-alerts") @if (AlertState.FieldAlertCount > 0) { <span class="badge bg-warning text-dark">@AlertState.FieldAlertCount</span> }</NavLink> }
+    @if (Can("menu.alerts")) { <NavLink href="stakeholder-alerts"><span class="bi bi-chat-square-text" aria-hidden="true"></span>@Menus.Caption("panel-stakeholder-alerts") </NavLink> }
+    @if (Can("platform.admin")) { <NavLink href="support-requests"><span class="bi bi-life-preserver" aria-hidden="true"></span>@Menus.Caption("panel-support-requests") </NavLink> }
     <div class="dy-nav-label">AYARLAR</div>
-    @if (Can("platform.admin")) { <NavLink href="settings"><span class="bi bi-gear" aria-hidden="true"></span>Genel Ayarlar</NavLink> }
+    @if (Can("platform.admin")) { <NavLink href="settings"><span class="bi bi-gear" aria-hidden="true"></span>@Menus.Caption("panel-settings") </NavLink> }
 </nav>
 @code {
     private bool _expanded = true;
@@ -26,10 +27,11 @@
     private MenuHeadings Headings => Branding.Current;
     protected override async Task OnInitializedAsync()
     {
+        Menus.Changed += HandleBranding;
         Branding.Changed += HandleBranding;
         AlertState.OnFieldAlertReceived += HandleAlert;
         _user = (await Authentication.GetAuthenticationStateAsync()).User;
-        try { await Branding.LoadAsync(); }
+        try { await Branding.LoadAsync(); await Menus.LoadAsync(); }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { }
     }
     private void HandleBranding() => _ = InvokeAsync(StateHasChanged);
@@ -38,5 +40,6 @@
     {
         AlertState.OnFieldAlertReceived -= HandleAlert;
         Branding.Changed -= HandleBranding;
+        Menus.Changed -= HandleBranding;
     }
 }

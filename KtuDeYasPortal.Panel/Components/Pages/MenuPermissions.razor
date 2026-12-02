@@ -92,6 +92,9 @@
 @code {
     private static readonly (string Key, string Label, string Description)[] Options =
     [
+        (PortalMenuPermissions.ProcessedData, "İşlenmiş Veriler", "Yetkili yapılardaki analiz sonuçları."),
+        (PortalMenuPermissions.SystemHealth, "Sistem Durumu", "Yetkili yapılardaki bilgisayarların kaynak kullanımı."),
+        (PortalMenuPermissions.Documents, "Belgeler", "Yapı belgeleri, sensör erişim bilgileri ve Node-RED dosyaları."),
         (PortalMenuPermissions.Home,        "Ana sayfa",       "Dijital ikiz ana ekranını açar; canlı ölçümler için barajın zaman serisi izni gerekir."),
         (PortalMenuPermissions.Structures,  "Baraj izleme",    "Baraj listesini ve detaylarını açar."),
         (PortalMenuPermissions.Sensors,     "Sensör izleme",   "Sensör ekranını açar."),

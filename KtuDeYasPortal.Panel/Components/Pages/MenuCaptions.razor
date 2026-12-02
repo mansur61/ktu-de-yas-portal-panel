@@ -1,0 +1,38 @@
+@page "/menu-captions"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
+@using DeYas.Contracts
+@inject PanelMenuNames Menus
+@inject PanelApiClients Clients
+<KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
+<section class="settings-page-content"><h1>Menü adları</h1>
+<label>Uygulama <select @bind="application"><option value="portal">Portal</option><option value="panel">Yönetim paneli</option></select></label>
+@if (message is not null) { <p role="status">@message</p> }
+@foreach(var item in PortalNavigation.Labels.Where(x => x.Key.StartsWith("panel-") == (application == "panel")))
+{
+    <div class="card p-3 mb-2"><label for="@item.Key">@item.Value</label><div class="input-group">
+        <input class="form-control" id="@item.Key" maxlength="80" placeholder="@item.Value" value="@labels.GetValueOrDefault(item.Key)" @onchange="e=>labels[item.Key]=e.Value?.ToString() ?? string.Empty" />
+        <button class="btn btn-primary" disabled="@busy" @onclick="()=>Save(item.Key)">Kaydet</button>
+    </div></div>
+}
+</section>
+@code {
+    Dictionary<string,string> labels=new();
+    string? message;
+    string application="portal";
+    bool busy;
+    protected override async Task OnInitializedAsync()
+    {
+        try { labels=await Clients.CreateClient("timeseries-api").GetFromJsonAsync<Dictionary<string,string>>("api/menu-captions") ?? new(); }
+        catch(HttpRequestException) { message="Menü adları yüklenemedi."; }
+    }
+    async Task Save(string key)
+    {
+        busy=true;
+        try {
+            using var response=await Clients.CreateClient("timeseries-api").PutAsJsonAsync($"api/menu-captions/{key}",labels.GetValueOrDefault(key) ?? "");
+            response.EnsureSuccessStatusCode(); await Menus.LoadAsync(); message="Menü adı kaydedildi.";
+        } catch(HttpRequestException) { message="Menü adı kaydedilemedi."; }
+        finally { busy=false; }
+    }
+}

@@ -38,6 +38,8 @@ public sealed class AlertState
     public event Action<FieldAlert>?        OnFieldAlertReceived;
     public event Action<PortalEscalation>?  OnEscalationReceived;
 
+    public IEnumerable<FieldAlert> ActiveFieldAlerts => _alerts.Values.Where(alert => alert.IsActive);
+
     public int FieldAlertCount => _alerts.Values.Count(a=>a.IsActive);
 
     public IReadOnlyList<FieldAlert> FieldAlerts => _alerts.Values

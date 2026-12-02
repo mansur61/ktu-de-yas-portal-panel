@@ -5,22 +5,36 @@
 @inject PanelMenuNames Menus
 @inject PanelApiClients Clients
 <KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
-<section class="settings-page-content"><h1>Menü adları</h1>
-<label>Uygulama <select @bind="application"><option value="portal">Portal</option><option value="panel">Yönetim paneli</option></select></label>
-@if (message is not null) { <p role="status">@message</p> }
-@foreach(var item in PortalNavigation.Labels.Where(x => x.Key.StartsWith("panel-") == (application == "panel")))
-{
-    <div class="card p-3 mb-2"><label for="@item.Key">@item.Value</label><div class="input-group">
-        <input class="form-control" id="@item.Key" maxlength="80" placeholder="@item.Value" value="@labels.GetValueOrDefault(item.Key)" @onchange="e=>labels[item.Key]=e.Value?.ToString() ?? string.Empty" />
-        <button class="btn btn-primary" disabled="@busy" @onclick="()=>Save(item.Key)">Kaydet</button>
-    </div></div>
-}
+<PageTitle>Menü adları</PageTitle>
+<section class="settings-page-content">
+    <div class="caption-toolbar">
+        <h1>Menü adları</h1>
+        <label class="caption-app">Uygulama
+            <select class="form-select" @bind="application" @bind:after="ClearMessage">
+                <option value="portal">Portal</option>
+                <option value="panel">Yönetim paneli</option>
+            </select>
+        </label>
+    </div>
+    @if (message is not null) { <p role="status" class="caption-feedback">@message</p> }
+    <div class="caption-list">
+        @foreach (var item in PortalNavigation.Labels.Where(x => x.Key.StartsWith("panel-") == (application == "panel")))
+        {
+            <div class="caption-row" @key="item.Key">
+                <label for="@item.Key">@item.Value</label>
+                <input class="form-control" id="@item.Key" maxlength="80" placeholder="@item.Value"
+                       value="@labels.GetValueOrDefault(item.Key)" @oninput="e=>labels[item.Key]=e.Value?.ToString() ?? string.Empty" />
+                <button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Save(item.Key)">Kaydet</button>
+            </div>
+        }
+    </div>
 </section>
 @code {
     Dictionary<string,string> labels=new();
     string? message;
     string application="portal";
     bool busy;
+    void ClearMessage() => message = null;
     protected override async Task OnInitializedAsync()
     {
         try { labels=await Clients.CreateClient("timeseries-api").GetFromJsonAsync<Dictionary<string,string>>("api/menu-captions") ?? new(); }

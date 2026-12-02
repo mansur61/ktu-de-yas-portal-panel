@@ -10,6 +10,7 @@
 @foreach(var tab in new[]{"sensor","node-red"}){
     <button class="nav-link @(tab==input.Kind?"active":"")" disabled="@busy" @onclick="()=>Switch(tab)">@(tab=="sensor"?"Sensör belgeleri":"Node-RED çalışmaları")</button>
 }</nav>
+<DocumentArchive Kind="@input.Kind" Revision="revision" List="Load" Read="Open" />
 @if(message is not null){<p role="status">@message</p>}
 <EditForm Model="input" OnValidSubmit="Save" class="card p-4 mb-4" @key="input"><DataAnnotationsValidator/><ValidationSummary/>
 <fieldset disabled="@busy"><div class="row g-3">
@@ -28,7 +29,7 @@
 <label class="col-12">Ek bilgiler<InputTextArea class="form-control" @bind-Value="input.Notes"/></label>
 <label class="col-12">@(input.Kind=="sensor"?"Fatura veya ek dosya":"Node-RED flow JSON") · en fazla 5 MiB<InputFile class="form-control" OnChange="Attach"/></label>
 </div><button class="btn btn-primary mt-3" disabled="@(uploading || input.StructureId==Guid.Empty)">Belgeyi kaydet</button></fieldset></EditForm>
-<DocumentArchive Kind="@input.Kind" Revision="revision" List="Load" Read="Open" /></section>
+</section>
 @code {
     List<Structure> structures=[];List<StructureSensor> sensors=[];
     DocumentInput input=new(); bool busy,uploading; int revision; string? message;

@@ -2,7 +2,13 @@
 @layout KtuDeYasPortal.Panel.Components.Layout.MapLayout
 @rendermode InteractiveServer
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using DeYas.Contracts
 @inject StructureUseCases StructureUC
+@inject IStructureRepository Structures
+@inject ITimeseriesRepository Measurements
+@inject SensorDataState Live
+@inject AlertState Alerts
+@inject AlertRuleHttpRepository Rules
 @inject IJSRuntime JS
 @inject ILogger<Home> Logger
 @implements IAsyncDisposable
@@ -36,42 +42,33 @@
         margin: 0;
         color: #1a1a2e;
     }
-    .op-map-hint {
-        font-size: .78rem;
-        color: #6c757d;
-        margin-left: auto;
-        margin-right: 1rem;
-    }
-    .op-map-error {
-        color: #a4262c;
-        font-size: .78rem;
-    }
-    #op-turkey-map {
-        flex: 1;
-        min-height: 0;
-        z-index: 1;
-        background: #eaf1f3;
-    }
-    .op-province-label {
-        background: rgba(255,255,255,.62);
-        border: 0;
-        border-radius: 3px;
-        box-shadow: none;
-        color: #35566a;
-        font-size: 10px;
-        font-weight: 600;
-        padding: 0 2px;
-        text-shadow: 0 1px 2px #fff;
-        white-space: nowrap;
-    }
-    .op-province-label::before { display: none; }
-    #op-turkey-map .leaflet-control-attribution {
-        padding: 1px 4px;
-        background: rgba(255,255,255,.58);
-        font-size: 8px;
-        line-height: 1.2;
-        opacity: .7;
-    }
+    .op-map-toolbar { flex-wrap:wrap; }
+    .op-legend,.op-layers { display:flex; gap:.65rem; align-items:center; }
+    .op-legend { flex-wrap:wrap; font-size:.8rem; }
+    .op-legend span { display:inline-flex; align-items:center; gap:.3rem; }
+    .op-legend i,.sat-pin i { width:.75rem; height:.75rem; border-radius:50%; background:var(--tone); }
+    .op-layers { margin-left:auto; gap:.25rem; }
+    .op-map-shell .normal { --tone:#278266; }
+    .op-map-shell .warning { --tone:#b37420; }
+    .op-map-shell .critical { --tone:#ba404b; }
+    .op-map-shell .unknown { --tone:#687b86; }
+    .op-map-error { color:#a4262c; }
+    #op-turkey-map { flex:1; min-height:0; position:relative; overflow:hidden; background:#ebf3f8; }
+    #op-turkey-map .mapgraphic { width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+    #op-turkey-map .relief-base { pointer-events:none; }
+    #op-turkey-map .relief-hit use { fill:transparent; pointer-events:fill; }
+    #op-turkey-map .relief-hit:hover use { fill:#f6c945; fill-opacity:.62; }
+    #op-turkey-map [role=button] { cursor:pointer; }
+    #op-turkey-map .zoom { position:absolute; top:1rem; left:1rem; display:grid; gap:2px; }
+    #op-turkey-map .zoom button { background:white; border:1px solid #bbcbd0; border-radius:4px; min-width:36px; min-height:36px; }
+    #op-turkey-map .map-hover { position:absolute; z-index:2; pointer-events:none; background:#132c38; color:white; padding:3px 8px; border-radius:4px; }
+    #op-turkey-map .satellite-map { position:absolute; inset:0; display:none; }
+    #op-turkey-map.satellite .satellite-map { display:block; }
+    #op-turkey-map.satellite :is(.zoom,.mapgraphic,.map-hover) { display:none; }
+    #op-turkey-map :is(.sat-cluster,.sat-pin) { display:grid; place-items:center; border-radius:50%; border:2px solid white; }
+    #op-turkey-map .sat-cluster { width:32px; height:32px; color:white; font-weight:700; }
+    #op-turkey-map .sat-pin { width:26px; height:26px; background:white; }
+    #op-turkey-map .sat-pin.selected { outline:2px solid var(--tone); }
     /* Yapı popup kartı */
     .op-structure-card {
         position: fixed;
@@ -127,7 +124,14 @@
         @if (_structures.Count > 0) {
             <span class="badge bg-success">@_structures.Count yapı</span>
         }
-        <span class="op-map-hint">Marker'a tıklayın → sağda yapı detayı</span>
+        <div class="op-legend" aria-label="Yapı sağlık durumları">
+            <span><i class="normal"></i>Normal</span><span><i class="warning"></i>Uyarı</span>
+            <span><i class="critical"></i>Kritik</span><span><i class="unknown"></i>Veri yetersiz</span>
+        </div>
+        <div class="op-layers" role="group" aria-label="Harita görünümü">
+            <button class="btn btn-sm btn-outline-secondary @(!_satellite ? "active" : "")" aria-pressed="@(!_satellite)" @onclick="()=>SetLayerAsync(false)">Harita</button>
+            <button class="btn btn-sm btn-outline-secondary @(_satellite ? "active" : "")" aria-pressed="@_satellite" @onclick="()=>SetLayerAsync(true)">Uydu</button>
+        </div>
         @if (_mapError is not null)
         {
             <span class="op-map-error" role="alert">@_mapError</span>
@@ -137,7 +141,15 @@
         </button>
     </div>
 
-    <div id="op-turkey-map"></div>
+    <div id="op-turkey-map" @ref="_map">
+        <div class="map-hover" hidden></div>
+        <svg class="mapgraphic" viewBox="-24 -22 1056 490" aria-label="Türkiye operasyon haritası"></svg>
+        <div class="zoom">
+            <button data-map-zoom="in" aria-label="Yakınlaştır">+</button>
+            <button data-map-zoom="out" aria-label="Uzaklaştır">−</button>
+            <button data-map-zoom="reset" aria-label="Haritayı sıfırla"><i class="bi bi-crosshair"></i></button>
+        </div>
+    </div>
 </div>
 
 @* Yapı bilgi kartı *@
@@ -189,65 +201,118 @@
     {
         if (!firstRender) return;
         await LoadAndRefreshAsync();
+        if (!_stop.IsCancellationRequested) _poll = PollAsync();
         StateHasChanged();
     }
 
-    private async Task InitializeMapAsync()
-    {
-        _mapError = null;
-        _objRef ??= DotNetObjectReference.Create(this);
-        try
-        {
-            await JS.InvokeVoidAsync("initOperationMap", "op-turkey-map", CreateMapMarkers(), _objRef);
-            _mapInitialized = true;
-        }
-        catch (Microsoft.JSInterop.JSException ex)
-        {
-            _mapInitialized = false;
-            Logger.LogError(ex, "Operasyon haritası yüklenemedi.");
-            _mapError = "Harita yüklenemedi. Tekrar denemek için Yenile düğmesini kullanın.";
-        }
-    }
+    private ElementReference _map;
+    private IJSObjectReference? _module;
+    private bool _satellite, _loading;
+    private readonly CancellationTokenSource _stop = new();
+    private Task? _poll;
+    private Dictionary<Guid,string> _health = [];
 
     private async Task LoadAndRefreshAsync()
     {
+        if (_loading) return;
+        _loading = true;
         try
         {
-            _structures = await StructureUC.GetAllAsync();
+            var token = _stop.Token;
+            var structures = await Structures.GetAllWithSensorsAsync(token);
+            var states = new System.Collections.Concurrent.ConcurrentDictionary<(Guid,Guid),string>();
+            var alarms = Alerts.ActiveFieldAlerts.ToLookup(a => (a.DeviceId,a.LocationId));
+            List<AlertRuleDto> rules;
+            try { rules = await Rules.GetAllAsync(token); }
+            catch (HttpRequestException ex) { Logger.LogWarning(ex,"Harita için alarm kuralları alınamadı."); rules = []; }
+            var registered = await StructureUC.GetAllSensorsAsync(token);
+            var inventory = registered.ToDictionary(s => s.Id);
+            await Parallel.ForEachAsync(structures.SelectMany(site => site.Sensors.Select(sensor => (site,sensor))),
+                new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = 4 }, async (entry,ct) =>
+                {
+                    var (site,sensor) = entry;
+                    if (!inventory.TryGetValue(sensor.SensorId,out var config)) return;
+                    var live = Live.GetLatestForStructure(sensor.DeviceId,site.Id);
+                    if (live?.LocationId != config.LocationId) live = null;
+                    DateTime? last = live?.Timestamp;
+                    var metrics = live?.AllMetrics;
+                    if (config.SensorType != SensorType.Camera && (last is null || last < DateTime.UtcNow.AddMinutes(-2)))
+                    {
+                        try
+                        {
+                            var stored = await Measurements.GetLatestAsync(sensor.DeviceId,site.Id,ct);
+                            if (stored?.LocationId == config.LocationId && (last is null || stored.Timestamp > last))
+                            {
+                                last = stored.Timestamp;
+                                metrics = stored.Metrics;
+                            }
+                        }
+                        catch (HttpRequestException ex) { Logger.LogDebug(ex,"Son ölçüm alınamadı: {SensorId}",sensor.SensorId); }
+                    }
+                    var severities = alarms[(sensor.DeviceId,config.LocationId)].Select(a=>a.Severity).ToList();
+                    if (last.HasValue && metrics is not null)
+                        severities.AddRange(rules.Where(rule => rule.IsActive && (rule.DeviceId == "*" || rule.DeviceId == sensor.DeviceId)
+                            && rule.DataSource is "timeseries" or "*"
+                            && MonitoringHealth.WithinWindow(last.Value,rule.StartTime,rule.EndTime,rule.TimeZoneId)
+                            && metrics.TryGetValue(rule.Metric,out var value)
+                            && MonitoringHealth.ThresholdMatches(value,rule.Operator,rule.Threshold,rule.ThresholdLower,rule.ThresholdUpper))
+                            .Select(rule=>rule.Severity));
+                    var status = MonitoringHealth.Sensor(last,live?.Status,severities,DateTime.UtcNow);
+                    states[(site.Id,sensor.SensorId)] = status == "healthy" && (!config.IsActive || !config.IsEnabled) ? "no-data" : status;
+                });
+            _structures = structures;
+            _health = structures.ToDictionary(s=>s.Id,s=>MonitoringHealth.Aggregate(s.Sensors.Select(sensor=>states.GetValueOrDefault((s.Id,sensor.SensorId),"no-data"))));
+            _selectedStructure = structures.FirstOrDefault(s => s.Id == _selectedStructure?.Id);
+            _module ??= await JS.InvokeAsync<IJSObjectReference>("import","./_content/DeYas.DigitalTwin/maps/portal-relief-map.js");
+            if (!_mapInitialized)
+            {
+                _objRef ??= DotNetObjectReference.Create(this);
+                await _module.InvokeVoidAsync("init",_map,Markers(),_objRef,_selectedStructure?.Id);
+                _mapInitialized = true;
+            }
+            else await SyncAsync();
             _mapError = null;
         }
-        catch (HttpRequestException ex)
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is HttpRequestException or JSException or OperationCanceledException)
         {
-            Logger.LogError(ex, "Harita için yapılar alınamadı.");
-            _mapError = "Yapılar alınamadı. Lütfen haritayı yenileyin.";
-            return;
+            Logger.LogWarning(ex,"Operasyon haritası yenilenemedi.");
+            _mapError = "Harita yenilenemedi. Yeniden deneyin.";
         }
-        if (!_mapInitialized)
-        {
-            await InitializeMapAsync();
-            return;
-        }
-        await JS.InvokeVoidAsync("refreshOperationMapMarkers", CreateMapMarkers());
-        StateHasChanged();
+        finally { _loading = false; }
     }
 
-    private List<OperationMapMarker> CreateMapMarkers() => _structures
-        .Select(s => new OperationMapMarker(
-            s.Id.ToString(), s.Name, s.Latitude, s.Longitude,
-            s.StructureType.ToString(), s.SensorCount, s.IsActive, s.Province, s.District ?? ""))
-        .ToList();
+    private object Markers() => _structures.Select(s => new { s.Id,s.Name,s.Province,s.Latitude,s.Longitude,
+        status = _health[s.Id] == "no-data" ? "unknown" : _health[s.Id] }).ToArray();
+
+    private async Task SyncAsync() => await _module!.InvokeVoidAsync("sync",_map,Markers(),_selectedStructure?.Id);
+
+    private async Task SetLayerAsync(bool satellite)
+    {
+        if (!_mapInitialized) return;
+        try { await _module!.InvokeVoidAsync("setSatellite",_map,satellite); _satellite = satellite; }
+        catch (JSException ex) { Logger.LogWarning(ex,"Uydu görünümü açılamadı."); await _module!.InvokeVoidAsync("setSatellite",_map,false); _satellite=false; _mapError="Uydu görünümü açılamadı."; }
+    }
 
     [JSInvokable]
-    public void OnStructureMarkerClick(string structureId)
+    public async Task SelectMapStructure(string id)
     {
-        _selectedStructure = _structures.FirstOrDefault(s => s.Id.ToString() == structureId);
+        _selectedStructure = _structures.FirstOrDefault(s=>s.Id.ToString()==id);
+        await SyncAsync();
         StateHasChanged();
     }
 
     private async Task CloseCard()
     {
         _selectedStructure = null;
-        await JS.InvokeVoidAsync("clearOperationMapSelection");
+        await SyncAsync();
+    }
+
+    private async Task PollAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try { while (await timer.WaitForNextTickAsync(_stop.Token)) await InvokeAsync(async () => { await LoadAndRefreshAsync(); StateHasChanged(); }); }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
     }
 
     private static string StructureImage(Structure structure) =>
@@ -260,13 +325,15 @@
             _ => "images/structures/other.svg"
         };
 
-    private sealed record OperationMapMarker(
-        string Id, string Name, double? Latitude, double? Longitude, string Type,
-        int SensorCount, bool IsActive, string Province, string District);
-
     public async ValueTask DisposeAsync()
     {
+        _stop.Cancel();
+        if (_poll is not null) await _poll;
+        if (_module is not null)
+        {
+            try { await _module.InvokeVoidAsync("destroy",_map); await _module.DisposeAsync(); }
+            catch (JSDisconnectedException) { }
+        }
         _objRef?.Dispose();
-        try { await JS.InvokeVoidAsync("destroyOperationMap"); } catch { }
     }
 }

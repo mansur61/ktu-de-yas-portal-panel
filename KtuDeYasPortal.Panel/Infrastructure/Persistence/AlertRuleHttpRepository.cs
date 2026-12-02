@@ -62,6 +62,11 @@ public class AlertRuleDto
     public string   Metric     { get; set; } = string.Empty;
     public string   Operator   { get; set; } = ">";
     public double   Threshold  { get; set; }
+    public double? ThresholdLower { get; set; }
+    public double? ThresholdUpper { get; set; }
+    public TimeOnly? StartTime { get; set; }
+    public TimeOnly? EndTime { get; set; }
+    public string TimeZoneId { get; set; } = "Europe/Istanbul";
     public string   Severity   { get; set; } = "warning";
     public bool     IsActive   { get; set; } = true;
     /// <summary>"timeseries" | "video" | "lidar" | "media" | "*"</summary>

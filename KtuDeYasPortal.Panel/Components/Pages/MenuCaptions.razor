@@ -17,6 +17,25 @@
         </label>
     </div>
     @if (message is not null) { <p role="status" class="caption-feedback">@message</p> }
+    @if (application == "portal")
+    {
+        <section class="card p-3 mb-3">
+            <h2 class="h5">Portal menüsü ekle</h2>
+            <div class="row g-2 align-items-end">
+                <label class="col-md-4">Menü adı<input class="form-control" maxlength="80" @bind="newCaption" /></label>
+                <label class="col-md-5">Bağlantı<input class="form-control" maxlength="2048" placeholder="/structures veya https://…" @bind="newUrl" /></label>
+                <div class="col-md-3"><button class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(newCaption) || string.IsNullOrWhiteSpace(newUrl))" @onclick="()=>SaveLink(null)">Menü ekle</button></div>
+            </div>
+        </section>
+        @foreach (var link in links)
+        {
+            <div class="caption-row" @key="link.Permission">
+                <input aria-label="Özel menü adı" class="form-control" maxlength="80" @bind="link.Caption" />
+                <input aria-label="Menü bağlantısı" class="form-control" maxlength="2048" @bind="link.Url" />
+                <button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>SaveLink(link)">Kaydet</button>
+            </div>
+        }
+    }
     <div class="caption-list">
         @foreach (var item in PortalNavigation.Labels.Where(x => x.Key.StartsWith("panel-") == (application == "panel")))
         {
@@ -34,9 +53,32 @@
     string? message;
     string application="portal";
     bool busy;
+    List<PortalMenuLink> links = [];
+    string newCaption = "", newUrl = "";
+    async Task SaveLink(PortalMenuLink? link)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var api = Clients.CreateClient("auth-api");
+            var body = new SaveMenuLink(link?.Caption ?? newCaption, link?.Url ?? newUrl);
+            using var response = link is null
+                ? await api.PostAsJsonAsync("api/menu-links", body)
+                : await api.PutAsJsonAsync($"api/menu-links/{link.Permission}", body);
+            if (!response.IsSuccessStatusCode) { message = "Menü kaydedilemedi. Menü adını ve bağlantıyı kontrol edin."; return; }
+            if (link is null) { newCaption = ""; newUrl = ""; }
+            links = await api.GetFromJsonAsync<List<PortalMenuLink>>("api/menu-links") ?? [];
+            message = "Kaydedildi. Kullanıcı erişimini Menü yetkileri sekmesinden yönetebilirsiniz.";
+        }
+        catch (HttpRequestException) { message = "Menü servisine erişilemedi."; }
+        finally { busy = false; }
+    }
     void ClearMessage() => message = null;
     protected override async Task OnInitializedAsync()
     {
+        try { links = await Clients.CreateClient("auth-api").GetFromJsonAsync<List<PortalMenuLink>>("api/menu-links") ?? []; }
+        catch (HttpRequestException) { message = "Özel menüler yüklenemedi."; }
         try { labels=await Clients.CreateClient("timeseries-api").GetFromJsonAsync<Dictionary<string,string>>("api/menu-captions") ?? new(); }
         catch(HttpRequestException) { message="Menü adları yüklenemedi."; }
     }

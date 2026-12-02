@@ -36,6 +36,7 @@ public sealed class AlertState
     private readonly ConcurrentDictionary<string, FieldAlert> _alerts = new(StringComparer.OrdinalIgnoreCase);
 
     public event Action<FieldAlert>?        OnFieldAlertReceived;
+    public event Action<FieldAlert>?        OnRuleTriggered;
     public event Action<PortalEscalation>?  OnEscalationReceived;
 
     public IEnumerable<FieldAlert> ActiveFieldAlerts => _alerts.Values.Where(alert => alert.IsActive);
@@ -47,11 +48,12 @@ public sealed class AlertState
         .Take(100)
         .ToList();
 
-    public void UpsertFieldAlert(FieldAlert alert)
+    public void UpsertFieldAlert(FieldAlert alert, bool ruleTriggered = false)
     {
         if (!alert.IsActive && _alerts.TryGetValue(alert.AlarmId,out var previous)) alert=previous with {IsActive=false, Timestamp=alert.Timestamp};
         _alerts[alert.AlarmId] = alert;
         OnFieldAlertReceived?.Invoke(alert);
+        if (ruleTriggered && alert.IsActive) OnRuleTriggered?.Invoke(alert);
     }
 
     /// <summary>

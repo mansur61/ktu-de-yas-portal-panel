@@ -75,7 +75,7 @@ public sealed class PanelRealtimeForwarder : IRealtimeMessageHandler
             Threshold: payload.TryGetNumber("threshold"),
             IsActive: !resolved && (!payload.TryGetPropertyIgnoreCase("isActive",out var active) || active.ValueKind == JsonValueKind.True));
 
-        _alertState.UpsertFieldAlert(alert);
+        _alertState.UpsertFieldAlert(alert, ruleTriggered: payload.TryGetString("source") == "alert-evaluator");
         _logger.LogInformation("[panel-forwarder] Field alert received alarm={AlarmId} device={DeviceId}", alarmId, deviceId);
         return Task.CompletedTask;
     }

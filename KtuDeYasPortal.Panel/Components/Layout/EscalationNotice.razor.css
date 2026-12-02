@@ -1,0 +1,14 @@
+.escalation-notice {
+    position: fixed;
+    top: 4.5rem;
+    right: 1rem;
+    z-index: 1050;
+    width: min(24rem, calc(100vw - 2rem));
+    padding: 1rem;
+    border: 1px solid #c8d9d7;
+    border-inline-start: 4px solid #176457;
+    border-radius: .6rem;
+    background: white;
+    color: #193238;
+    overflow-wrap: anywhere;
+}

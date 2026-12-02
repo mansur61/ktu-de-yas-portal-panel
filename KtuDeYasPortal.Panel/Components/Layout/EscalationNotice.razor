@@ -1,0 +1,43 @@
+@implements IDisposable
+@inject AlertState Alerts
+
+@if (_latest is { } alert)
+{
+    <aside class="escalation-notice" role="status">
+        <button class="btn-close float-end" aria-label="Bildirimi kapat" @onclick="Dismiss"></button>
+        <strong>@alert.Title</strong>
+        <div>@alert.DeviceId · @alert.Message</div>
+        <a href="@alert.Url" @onclick="Dismiss">@alert.LinkText</a>
+    </aside>
+}
+
+@code {
+    private sealed record Notice(string Title, string DeviceId, string Message, string Url, string LinkText);
+    private Notice? _latest;
+
+    protected override void OnInitialized()
+    {
+        Alerts.OnEscalationReceived += OnEscalation;
+        Alerts.OnRuleTriggered += OnRule;
+    }
+
+    private void OnRule(FieldAlert alert) =>
+        Show(new("Alarm kuralı tetiklendi", alert.DeviceId, alert.Message, "field-alerts", "Sahadan gelen alarmları aç"));
+
+    private void OnEscalation(PortalEscalation alert) =>
+        Show(new("Merkeze iletilen alarm", alert.DeviceId, alert.Message, "stakeholder-alerts", "İletilen incelemeleri aç"));
+
+    private void Show(Notice notice) => _ = InvokeAsync(() =>
+    {
+        _latest = notice;
+        StateHasChanged();
+    });
+
+    private void Dismiss() => _latest = null;
+
+    public void Dispose()
+    {
+        Alerts.OnEscalationReceived -= OnEscalation;
+        Alerts.OnRuleTriggered -= OnRule;
+    }
+}

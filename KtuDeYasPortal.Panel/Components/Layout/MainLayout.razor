@@ -16,6 +16,12 @@
                 <span class="dy-top-label">DE-YAS · Baraj ve sensör yönetimi</span>
                 <span class="ms-auto small">Yönetim Paneli</span>
             </div>
+            <AuthorizeView>
+                @if (context.User.HasClaim("permission", "menu.alerts") || context.User.HasClaim("permission", "platform.admin"))
+                {
+                    <EscalationNotice />
+                }
+            </AuthorizeView>
             <article class="content px-4" id="main-content">
                 @Body
             </article>

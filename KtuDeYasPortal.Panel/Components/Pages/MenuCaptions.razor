@@ -22,9 +22,9 @@
         <section class="card p-3 mb-3">
             <h2 class="h5">Portal menüsü ekle</h2>
             <div class="row g-2 align-items-end">
-                <label class="col-md-4">Menü adı<input class="form-control" maxlength="80" @bind="newCaption" /></label>
-                <label class="col-md-5">Bağlantı<input class="form-control" maxlength="2048" placeholder="/structures veya https://…" @bind="newUrl" /></label>
-                <div class="col-md-3"><button class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(newCaption) || string.IsNullOrWhiteSpace(newUrl))" @onclick="()=>SaveLink(null)">Menü ekle</button></div>
+                <label class="col-md-4">Menü adı<input class="form-control" maxlength="80" @bind="newCaption" @bind:event="oninput" /></label>
+                <label class="col-md-5">Bağlantı (isteğe bağlı)<input class="form-control" maxlength="2048" placeholder="/structures veya https://…" @bind="newUrl" /></label>
+                <div class="col-md-3"><button class="btn btn-primary" disabled="@(busy || string.IsNullOrWhiteSpace(newCaption))" @onclick="()=>SaveLink(null)">Menü ekle</button></div>
             </div>
         </section>
         @foreach (var link in links)

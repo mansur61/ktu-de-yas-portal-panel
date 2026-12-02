@@ -2917,7 +2917,7 @@
         IReadOnlyDictionary<string, string> latestImages;
         try
         {
-            latestImages = await DeploymentImages.ResolveLatestAsync();
+            latestImages = await DeploymentImages.ResolveLatestAsync(includeSharedServices: !_samePcDeployment);
         }
         catch (Exception ex)
         {
@@ -2994,13 +2994,10 @@
     private void AddDeploymentTemplateEntry(System.IO.Compression.ZipArchive archive, string name)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "DeploymentTemplates", "saha-deployment", name);
-        if (File.Exists(path))
-        {
-            var content = File.ReadAllText(path);
-            if (name is "docker-compose.yml" or "docker-compose.structure.yml")
-                content = _cameraSettings.ApplyUsbDevices(content);
-            AddPackageEntry(archive, name, content);
-        }
+        var content = File.ReadAllText(path);
+        if (name is "docker-compose.yml" or "docker-compose.structure.yml")
+            content = _cameraSettings.ApplyUsbDevices(content);
+        AddPackageEntry(archive, name, content);
     }
 
     private string BuildSamePcDeploymentGuide() => string.Join(Environment.NewLine,
@@ -3792,7 +3789,6 @@
                     foreach (var composeFile in composeFiles)
                     {
                         var composePath = Path.Combine(deploymentRoot, composeFile);
-                        if (!File.Exists(composePath)) continue;
                         foreach (System.Text.RegularExpressions.Match match in
                                  System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(composePath), @"\$\{([A-Z][A-Z0-9_]*)"))
                             requiredKeys.Add(match.Groups[1].Value);
@@ -3801,18 +3797,17 @@
                     foreach (var camera in _cameraSettings.Cameras.Where(camera => camera.SourceType == "rtsp"))
                         requiredKeys.Add(camera.SourceEnvironment);
 
+                    foreach (var key in requiredKeys)
+                        if (_siteEnvironment.TryGetValue(key, out var saved) && saved is not null)
+                            values.TryAdd(key, saved);
+
                     var templatePath = Path.Combine(deploymentRoot, ".env.template");
-                    var lines = File.Exists(templatePath)
-                        ? File.ReadAllLines(templatePath).Where(line =>
+                    var lines = File.ReadAllLines(templatePath).Where(line =>
                         {
                             var separator = line.IndexOf('=');
                             return separator > 0 && requiredKeys.Contains(line[..separator].Trim());
-                        }).ToList()
-                        : [];
+                        }).ToList();
                     var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    // MQTT_CREDENTIALS template'de yorum satırı olarak bulunur;
-                    // panel dolduruyor ama sona düz değer olarak eklenmemeli.
-                    emitted.Add("DEYAS_BRIDGE_MQTT_CREDENTIALS");
                     for (var index = 0; index < lines.Count; index++)
                     {
                         var separator = lines[index].IndexOf('=');

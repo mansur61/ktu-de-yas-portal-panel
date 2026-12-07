@@ -57,6 +57,8 @@ public class AlertRuleHttpRepository
 
 public class AlertRuleDto
 {
+    public Guid? StructureId { get; set; }
+    public string? SensorType { get; set; }
     public Guid     Id         { get; set; }
     public string   DeviceId   { get; set; } = string.Empty;
     public string   Metric     { get; set; } = string.Empty;

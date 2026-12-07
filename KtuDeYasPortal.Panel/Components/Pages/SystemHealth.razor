@@ -1,0 +1,80 @@
+@page "/system-health"
+@using DeYas.Contracts
+@using DeYas.Contracts.Authorization
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
+@rendermode InteractiveServer
+@inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients Clients
+@inject StructureUseCases Structures
+@implements IDisposable
+<PageTitle>Sistem Durumu</PageTitle>
+<div class="pagehead"><h1>Sistem Durumu</h1></div>
+@if (message is not null) { <p role="alert">@message</p> }
+@if (error) { <p role="alert">Bilgisayarların durumu alınamadı. Bağlantı yeniden deneniyor.</p> }
+else if (hosts is null) { <p>Durum yükleniyor…</p> }
+else if (hosts.Count == 0) { <p>Henüz bildirim gönderen bilgisayar yok.</p> }
+else {
+    <div class="row g-3">@foreach (var host in hosts) {
+        var memory = Used(host.Sample.MemoryBytes,host.Sample.AvailableMemoryBytes);
+        var disk = Used(host.Sample.DiskBytes,host.Sample.FreeDiskBytes);
+        var status = DateTime.UtcNow-host.SeenAt > TimeSpan.FromSeconds(90) ? "Bağlantı kesildi" : Math.Max(memory,disk)>=90 ? "Kaynak kullanımı yüksek" : "Çevrimiçi";
+        <article class="col-md-6" @key="host.Id"><div class="panel p-4"><div class="headrow"><div><h2>@host.Name</h2><p>@host.StructureName</p></div><span class="status @(status switch { "Çevrimiçi"=>"normal","Bağlantı kesildi"=>"critical","Kaynak kullanımı yüksek"=>"warning",_=>"unknown" })"><b></b>@status</span></div>
+        <details class="mb-2"><summary>Bağlı yapıları düzenle</summary>
+            @foreach (var s in structures) {
+                <label class="d-block"><input type="checkbox" disabled="@saving" checked="@(host.StructureIds?.Contains(s.Id) == true)"
+                    @onchange="e => SetLink(host.Id, s.Id, e.Value is true)" /> @s.Name</label>
+            }
+        </details>
+        @if(host.SeenAt is DateTime seen) {
+            @foreach (var resource in new[] {
+                (Name: "RAM", Percent: memory, Amount: Usage(host.Sample.MemoryBytes,host.Sample.AvailableMemoryBytes)),
+                (Name: "Disk", Percent: disk, Amount: Usage(host.Sample.DiskBytes,host.Sample.FreeDiskBytes)) })
+            {
+                var high = resource.Percent >= 90;
+                <div class="host-resource @(high ? "capacity-high" : "")">
+                    <div class="resource-label"><strong>@resource.Name</strong><span>@resource.Amount · %@resource.Percent</span></div>
+                    <progress aria-label="@resource.Name" max="100" value="@resource.Percent"></progress>
+                    @if (high) {
+                        <div class="capacity-warning"><span aria-hidden="true">⚠</span> Son bildirimde @resource.Name kullanımı yüksek</div>
+                    }
+                </div>
+            }
+            <small>Son bildirim · @seen.ToUniversalTime().AddHours(3).ToString("dd.MM.yyyy HH:mm:ss") TSİ</small>
+        }</div></article>
+    }</div>
+}
+@code {
+    List<HostStatus>? hosts;
+    bool error, saving;
+    string? message;
+    List<Structure> structures = [];
+    async Task SetLink(Guid host, Guid structure, bool enabled) {
+        if (saving) return;
+        saving = true;
+        message = null;
+        try {
+            var api = Clients.CreateClient("timeseries-api");
+            var url = $"api/field-health/{host}/structures/{structure}";
+            using var response = enabled ? await api.PutAsync(url, null, stop.Token) : await api.DeleteAsync(url, stop.Token);
+            response.EnsureSuccessStatusCode();
+        } catch (HttpRequestException) { message = "Yapı bağlantısı kaydedilemedi."; }
+        finally { saving = false; }
+        await Load();
+    }
+    readonly CancellationTokenSource stop=new();
+    static int Used(long total,long free)=> total==0 ? 0 : (int)Math.Floor(100.0*(total-free)/total);
+    static string Usage(long total,long free)=> $"{(total-free)/1073741824d:N1} / {total/1073741824d:N1} GiB";
+    protected override async Task OnInitializedAsync() {
+        await Load(); _ = Poll(stop.Token);
+    }
+    async Task Load() {
+        try { if (structures.Count == 0) structures = await Structures.GetAllAsync();
+            hosts=(await Clients.CreateClient("timeseries-api").GetFromJsonAsync<List<HostStatus>>("api/field-health/fleet",stop.Token))?.Where(h => h.SeenAt.HasValue).ToList(); error=false; }
+        catch(HttpRequestException) { error=true; }
+    }
+    async Task Poll(CancellationToken ct) {
+        using var timer=new PeriodicTimer(TimeSpan.FromSeconds(30));
+        try { while(await timer.WaitForNextTickAsync(ct)) await InvokeAsync(async()=>{await Load(); StateHasChanged();}); }
+        catch(OperationCanceledException) when(ct.IsCancellationRequested) {}
+    }
+    public void Dispose() { stop.Cancel(); stop.Dispose(); }
+}

@@ -1,4 +1,6 @@
+@using DeYas.Contracts
 @page "/alert-rules"
+@inject StructureUseCases StructureUC
 @rendermode InteractiveServer
 @inject KtuDeYasPortal.Panel.Infrastructure.Persistence.AlertRuleHttpRepository Repo
 
@@ -45,7 +47,7 @@ else
         <table class="table table-hover align-middle">
             <thead class="table-dark">
                 <tr>
-                    <th>Cihaz</th>
+                    <th>Yapı / Sensör türü</th><th>Cihaz</th>
                     <th>Kaynak</th>
                     <th>Metrik</th>
                     <th>Koşul</th>
@@ -60,6 +62,7 @@ else
                 @foreach (var rule in _rules)
                 {
                     <tr class="@(rule.IsActive ? "" : "table-secondary text-muted")">
+                        <td>@(_structures.FirstOrDefault(s => s.Id == rule.StructureId)?.Name ?? rule.StructureId?.ToString() ?? "Tüm yapılar") · @(rule.SensorType ?? "Tüm türler")</td>
                         <td>
                             <span class="badge bg-secondary font-monospace">
                                 @(rule.DeviceId == "*" ? "Tümü" : rule.DeviceId)
@@ -71,8 +74,8 @@ else
                             </span>
                         </td>
                         <td><code>@rule.Metric</code></td>
-                        <td><strong>@rule.Operator</strong></td>
-                        <td><strong>@rule.Threshold.ToString("F2")</strong></td>
+                        <td><strong>@(rule.ThresholdLower.HasValue ? "Aralık" : rule.Operator)</strong></td>
+                        <td><strong>@(rule.ThresholdLower.HasValue ? $"{rule.ThresholdLower} – {rule.ThresholdUpper}" : rule.Threshold.ToString())</strong></td>
                         <td>
                             <span class="badge @SeverityBadge(rule.Severity)">
                                 @rule.Severity
@@ -126,6 +129,20 @@ else
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-6">
+                            <label for="rule-site" class="form-label">Yapı</label>
+                            <select id="rule-site" class="form-select" @bind="_form.StructureId">
+                                <option value="">Tüm yapılar</option>
+                                @foreach (var site in _structures) { <option value="@site.Id">@site.Name</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="rule-type" class="form-label">Sensör türü</label>
+                            <select id="rule-type" class="form-select" @bind="_form.SensorType">
+                                <option value="">Tüm türler</option>
+                                @foreach (var type in Enum.GetNames<SensorType>()) { <option value="@type">@SensorDisplay.TypeLabel(type, type)</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label">Cihaz ID <small class="text-muted">('*' = tümü)</small></label>
                             <input class="form-control font-monospace" @bind="_form.DeviceId"
                                    placeholder="sensor-01 veya *" />
@@ -135,6 +152,14 @@ else
                             <input class="form-control font-monospace" @bind="_form.Metric"
                                    placeholder="temperature, humidity, pressure…" />
                         </div>
+                        <div class="col-12"><label><input type="checkbox" @bind="_range" /> Kapalı aralıkta alarm üret</label></div>
+                        @if (_range)
+                        {
+                            <label class="col-md-4">Alt sınır<input class="form-control" type="number" step="any" @bind="_form.ThresholdLower" /></label>
+                            <label class="col-md-4">Üst sınır<input class="form-control" type="number" step="any" @bind="_form.ThresholdUpper" /></label>
+                        }
+                        else
+                        {
                         <div class="col-md-4">
                             <label class="form-label">Operatör</label>
                             <select class="form-select" @bind="_form.Operator">
@@ -147,9 +172,10 @@ else
                         </div>
                         <div class="col-md-4">
                             <label class="form-label">Eşik Değeri</label>
-                            <input class="form-control" type="number" step="0.01"
+                            <input class="form-control" type="number" step="any"
                                    @bind="_form.Threshold" />
                         </div>
+                        }
                         <div class="col-md-4">
                             <label class="form-label">Önem Derecesi</label>
                             <select class="form-select" @bind="_form.Severity">
@@ -226,6 +252,8 @@ else
 
 </div>
 @code {
+    private bool _range;
+    private List<Structure> _structures = [];
     private List<AlertRuleDto> _rules = [];
     private bool   _loading = true;
     private bool   _saving  = false;
@@ -243,14 +271,15 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
-        try   { _rules = await Repo.GetAllAsync(); }
+        try { _rules = await Repo.GetAllAsync(); _structures = (await StructureUC.GetAllAsync()).ToList(); }
         catch { ShowMessage("Kurallar yüklenemedi.", "danger"); }
         finally { _loading = false; }
     }
 
     private void OpenCreate()
     {
-        _form      = new AlertRuleDto { Operator = ">", Severity = "warning", IsActive = true, DataSource = "timeseries" };
+        _range = false;
+        _form      = new AlertRuleDto { DeviceId = "*", Metric = "samples", Operator = ">", Severity = "warning", IsActive = true, DataSource = "timeseries" };
         _editId    = null;
         _formError = null;
         _showForm  = true;
@@ -260,6 +289,9 @@ else
     {
         _form = new AlertRuleDto
         {
+            StructureId = rule.StructureId, SensorType = rule.SensorType,
+            ThresholdLower = rule.ThresholdLower, ThresholdUpper = rule.ThresholdUpper,
+            StartTime = rule.StartTime, EndTime = rule.EndTime, TimeZoneId = rule.TimeZoneId,
             DeviceId   = rule.DeviceId,
             Metric     = rule.Metric,
             Operator   = rule.Operator,
@@ -268,6 +300,7 @@ else
             IsActive   = rule.IsActive,
             DataSource = rule.DataSource
         };
+        _range = rule.ThresholdLower.HasValue;
         _editId    = rule.Id;
         _formError = null;
         _showForm  = true;
@@ -281,6 +314,8 @@ else
 
     private async Task SaveAsync()
     {
+        if (!_range) _form.ThresholdLower = _form.ThresholdUpper = null;
+        else if (_form.ThresholdLower is null || _form.ThresholdUpper is null || _form.ThresholdLower > _form.ThresholdUpper) { _formError = "Geçerli alt ve üst sınır girin."; return; }
         _formError = Validate(_form);
         if (_formError is not null) return;
 

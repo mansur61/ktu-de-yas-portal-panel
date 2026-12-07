@@ -1,0 +1,8 @@
+.host-resource { margin: 1rem 0; }
+.resource-label { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.host-resource progress { width: 100%; height: .7rem; accent-color: #227768; }
+.capacity-high progress { accent-color: #b74d0e; }
+.capacity-warning { display: flex; gap: .45rem; align-items: center; color: #8c390d; font-weight: 600; }
+.capacity-warning span { display: inline-block; animation: capacity-pulse 1.8s ease-in-out infinite; }
+@keyframes capacity-pulse { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .capacity-warning span { animation: none; } }

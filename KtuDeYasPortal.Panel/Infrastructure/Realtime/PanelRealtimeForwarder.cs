@@ -60,6 +60,7 @@ public sealed class PanelRealtimeForwarder : IRealtimeMessageHandler
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         var payload = root.TryGetPropertyIgnoreCase("payload", out var p) ? p : root;
+        if (payload.TryGetString("source") == "alert-evaluator" && payload.TryGetString("severity") != "critical") return Task.CompletedTask;
         var alarmId = payload.TryGetString("alarmId") ?? root.TryGetString("alarmId") ?? Guid.NewGuid().ToString("N");
         var deviceId = payload.TryGetString("deviceId") ?? root.TryGetString("deviceId") ?? "unknown";
 

@@ -1,0 +1,57 @@
+@using DeYas.Contracts
+@inject PanelApiClients Clients
+
+<section class="card card-body mb-3">
+    <h2 class="h5">İvme grafiği</h2>
+    <div class="d-flex align-items-center gap-2 mb-1">
+        <label for="minimum-span">En küçük Y ekseni aralığı (g)</label>
+        <button type="button" class="btn btn-link btn-sm p-1" aria-label="Y ekseni aralığı hakkında bilgi"
+                aria-controls="span-help" aria-expanded="@(_showHelp ? "true" : "false")" @onclick="() => _showHelp = !_showHelp">
+            <i class="bi bi-info-circle" aria-hidden="true"></i>
+        </button>
+    </div>
+    <p hidden="@(!_showHelp)" id="span-help" class="text-muted">Canlı grafik ve Grafana bu aralığı ölçümlerin etrafına ortalar. Daha büyük hareketlerde eksen genişler. Tam otomatik ölçek için 0 girin.</p>
+    <div class="d-flex gap-2">
+        <input id="minimum-span" type="number" class="form-control w-auto" min="0" step="any"
+               aria-describedby="@(_showHelp ? "span-help" : null)" @bind="_span" disabled="@(!_loaded || _busy)" />
+        <button type="button" class="btn btn-primary" disabled="@(!_loaded || _busy)" @onclick="Save">Kaydet</button>
+    </div>
+    <span role="status">@_message</span>
+</section>
+
+@code {
+    private double? _span;
+    private bool _loaded, _busy, _showHelp;
+    private string? _message;
+    private const string Endpoint = "api/chart-settings/waveform";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            using var client = Clients.CreateClient("timeseries-api");
+            _span = (await client.GetFromJsonAsync<WaveformScale>(Endpoint))?.MinimumSpanG;
+            _loaded = _span.HasValue;
+        }
+        catch (HttpRequestException) { _message = "Grafik ayarı yüklenemedi."; }
+    }
+
+    private async Task Save()
+    {
+        if (_busy) return;
+        if (_span is not double span || !double.IsFinite(span) || span < 0)
+        {
+            _message = "Sıfır veya pozitif bir aralık girin.";
+            return;
+        }
+        _busy = true;
+        try
+        {
+            using var client = Clients.CreateClient("timeseries-api");
+            using var response = await client.PutAsJsonAsync(Endpoint, new WaveformScale(span));
+            _message = response.IsSuccessStatusCode ? "Grafik ayarı kaydedildi." : "Grafik ayarı kaydedilemedi.";
+        }
+        catch (HttpRequestException) { _message = "Grafik ayarı kaydedilemedi."; }
+        finally { _busy = false; }
+    }
+}

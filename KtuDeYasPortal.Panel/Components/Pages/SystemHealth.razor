@@ -5,48 +5,63 @@
 @rendermode InteractiveServer
 @inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients Clients
 @inject StructureUseCases Structures
+@inject ILogger<SystemHealth> Logger
 @implements IDisposable
 <PageTitle>Sistem Durumu</PageTitle>
 <div class="pagehead"><h1>Sistem Durumu</h1></div>
 @if (message is not null) { <p role="alert">@message</p> }
 @if (error) { <p role="alert">Bilgisayarların durumu alınamadı. Bağlantı yeniden deneniyor.</p> }
-else if (hosts is null) { <p>Durum yükleniyor…</p> }
+@if (hosts is null) { if (!error) { <p>Durum yükleniyor…</p> } }
 else if (hosts.Count == 0) { <p>Henüz bildirim gönderen bilgisayar yok.</p> }
 else {
-    <div class="row g-3">@foreach (var host in hosts) {
+    <div class="host-grid">@foreach (var host in hosts) {
         var memory = Used(host.Sample.MemoryBytes,host.Sample.AvailableMemoryBytes);
         var disk = Used(host.Sample.DiskBytes,host.Sample.FreeDiskBytes);
         var status = DateTime.UtcNow-host.SeenAt > TimeSpan.FromSeconds(90) ? "Bağlantı kesildi" : Math.Max(memory,disk)>=90 ? "Kaynak kullanımı yüksek" : "Çevrimiçi";
-        <article class="col-md-6" @key="host.Id"><div class="panel p-4"><div class="headrow"><div><h2>@host.Name</h2><p>@host.StructureName</p></div><span class="status @(status switch { "Çevrimiçi"=>"normal","Bağlantı kesildi"=>"critical","Kaynak kullanımı yüksek"=>"warning",_=>"unknown" })"><b></b>@status</span></div>
+        <article class="host-card" @key="host.Id">
+            <header class="host-heading">
+                <span class="host-icon bi bi-pc-display" aria-hidden="true"></span>
+                <div class="host-title"><h2>@host.Name</h2><p>@host.StructureName</p></div>
+                <span class="host-state @(status switch { "Bağlantı kesildi" => "offline", "Kaynak kullanımı yüksek" => "warning", _ => "" })">@status</span>
+            </header>
+            @if (host.SeenAt is DateTime seen) {
+                <div class="resources">
+                    @foreach (var resource in new[] {
+                        (Name: "RAM", Percent: memory, Amount: Usage(host.Sample.MemoryBytes, host.Sample.AvailableMemoryBytes)),
+                        (Name: "Disk", Percent: disk, Amount: Usage(host.Sample.DiskBytes, host.Sample.FreeDiskBytes)) })
+                    {
+                        <div class="resource @(resource.Name == "Disk" ? "disk" : "") @(resource.Percent >= 90 ? "high" : "")">
+                            <div class="gauge" style="--fill: @(resource.Percent)%" role="meter" aria-label="@($"{resource.Name} kullanımı")"
+                                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="@resource.Percent">
+                                <strong>%@resource.Percent</strong>
+                            </div>
+                            <div><h3>@resource.Name</h3><span class="amount">@resource.Amount</span>
+                                @if (resource.Percent >= 90) { <small class="capacity-warning">⚠ Yüksek kullanım</small> }
+                            </div>
+                        </div>
+                    }
+                </div>
+                <footer><span><i class="bi bi-clock" aria-hidden="true"></i> Son bildirim</span>
+                    <time datetime="@seen.ToUniversalTime().ToString("O")">@seen.ToUniversalTime().AddHours(3).ToString("dd.MM.yyyy HH:mm:ss") TSİ</time>
+                </footer>
+            }
+        @if (canEditLinks && structures is not null) {
         <details class="mb-2"><summary>Bağlı yapıları düzenle</summary>
             @foreach (var s in structures) {
                 <label class="d-block"><input type="checkbox" disabled="@saving" checked="@(host.StructureIds?.Contains(s.Id) == true)"
                     @onchange="e => SetLink(host.Id, s.Id, e.Value is true)" /> @s.Name</label>
             }
         </details>
-        @if(host.SeenAt is DateTime seen) {
-            @foreach (var resource in new[] {
-                (Name: "RAM", Percent: memory, Amount: Usage(host.Sample.MemoryBytes,host.Sample.AvailableMemoryBytes)),
-                (Name: "Disk", Percent: disk, Amount: Usage(host.Sample.DiskBytes,host.Sample.FreeDiskBytes)) })
-            {
-                var high = resource.Percent >= 90;
-                <div class="host-resource @(high ? "capacity-high" : "")">
-                    <div class="resource-label"><strong>@resource.Name</strong><span>@resource.Amount · %@resource.Percent</span></div>
-                    <progress aria-label="@resource.Name" max="100" value="@resource.Percent"></progress>
-                    @if (high) {
-                        <div class="capacity-warning"><span aria-hidden="true">⚠</span> Son bildirimde @resource.Name kullanımı yüksek</div>
-                    }
-                </div>
-            }
-            <small>Son bildirim · @seen.ToUniversalTime().AddHours(3).ToString("dd.MM.yyyy HH:mm:ss") TSİ</small>
-        }</div></article>
+        }
+        </article>
     }</div>
 }
 @code {
     List<HostStatus>? hosts;
     bool error, saving;
     string? message;
-    List<Structure> structures = [];
+    List<Structure>? structures;
+    bool canEditLinks;
     async Task SetLink(Guid host, Guid structure, bool enabled) {
         if (saving) return;
         saving = true;
@@ -67,9 +82,31 @@ else {
         await Load(); _ = Poll(stop.Token);
     }
     async Task Load() {
-        try { if (structures.Count == 0) structures = await Structures.GetAllAsync();
-            hosts=(await Clients.CreateClient("timeseries-api").GetFromJsonAsync<List<HostStatus>>("api/field-health/fleet",stop.Token))?.Where(h => h.SeenAt.HasValue).ToList(); error=false; }
-        catch(HttpRequestException) { error=true; }
+        var ct = stop.Token;
+        try {
+            using var api = Clients.CreateClient("timeseries-api");
+            using var response = await api.GetAsync("api/field-health/fleet", ct);
+            canEditLinks = response.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed);
+            List<HostStatus>? result;
+            if (canEditLinks) {
+                response.EnsureSuccessStatusCode();
+                result = await response.Content.ReadFromJsonAsync<List<HostStatus>>(ct);
+            } else {
+                result = await api.GetFromJsonAsync<List<HostStatus>>("api/field-health", ct);
+            }
+            hosts = result?.Where(h => h.SeenAt.HasValue).ToList() ?? [];
+            error = false;
+        } catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested) {
+            Logger.LogWarning(ex, "Bilgisayarların durum listesi alınamadı.");
+            error = true;
+            return;
+        }
+        if (canEditLinks && structures is null) {
+            try { structures = await Structures.GetAllAsync(ct); }
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested) {
+                Logger.LogWarning(ex, "Bilgisayar bağlantıları için yapılar alınamadı.");
+            }
+        }
     }
     async Task Poll(CancellationToken ct) {
         using var timer=new PeriodicTimer(TimeSpan.FromSeconds(30));

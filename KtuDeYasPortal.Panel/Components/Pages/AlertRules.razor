@@ -1,6 +1,6 @@
 @using DeYas.Contracts
 @page "/alert-rules"
-@inject StructureUseCases StructureUC
+@inject KtuDeYasPortal.Panel.Domain.Interfaces.IStructureRepository Structures
 @rendermode InteractiveServer
 @inject KtuDeYasPortal.Panel.Infrastructure.Persistence.AlertRuleHttpRepository Repo
 
@@ -62,7 +62,7 @@ else
                 @foreach (var rule in _rules)
                 {
                     <tr class="@(rule.IsActive ? "" : "table-secondary text-muted")">
-                        <td>@(_structures.FirstOrDefault(s => s.Id == rule.StructureId)?.Name ?? rule.StructureId?.ToString() ?? "Tüm yapılar") · @(rule.SensorType ?? "Tüm türler")</td>
+                        <td>@RuleScopeLabel(rule)</td>
                         <td>
                             <span class="badge bg-secondary font-monospace">
                                 @(rule.DeviceId == "*" ? "Tümü" : rule.DeviceId)
@@ -271,9 +271,29 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
-        try { _rules = await Repo.GetAllAsync(); _structures = (await StructureUC.GetAllAsync()).ToList(); }
+        try { _rules = await Repo.GetAllAsync(); _structures = await Structures.GetAllWithSensorsAsync(); }
         catch { ShowMessage("Kurallar yüklenemedi.", "danger"); }
         finally { _loading = false; }
+    }
+
+    private string RuleScopeLabel(AlertRuleDto rule)
+    {
+        var structures = _structures.Where(s => rule.StructureId == null || s.Id == rule.StructureId);
+        var typeLabel = string.IsNullOrWhiteSpace(rule.SensorType)
+            ? null : SensorDisplay.TypeLabel(rule.SensorType, rule.SensorType);
+        var structureLabel = rule.StructureId.HasValue
+            ? structures.FirstOrDefault()?.Name ?? rule.StructureId.ToString() : null;
+
+        if (rule.DeviceId == "*")
+            return $"{structureLabel ?? "Tüm yapılar"} · {typeLabel ?? "Tüm türler"}";
+
+        var matches = from structure in structures
+                      from sensor in structure.Sensors
+                      where string.Equals(sensor.DeviceId, rule.DeviceId, StringComparison.OrdinalIgnoreCase)
+                      select $"{structure.Name} · {typeLabel ?? SensorDisplay.TypeLabel(sensor.SensorType, sensor.Name)}";
+        var labels = matches.Distinct().Order().ToArray();
+        return labels.Length > 0 ? string.Join(", ", labels)
+            : $"{structureLabel ?? "Yapı eşleşmesi yok"} · {typeLabel ?? "Tür bilinmiyor"}";
     }
 
     private void OpenCreate()

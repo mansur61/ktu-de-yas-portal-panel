@@ -141,7 +141,7 @@
         </button>
     </div>
 
-    <div id="op-turkey-map" @ref="_map">
+    <div id="op-turkey-map" data-marker-mode="individual" @ref="_map">
         <div class="map-hover" hidden></div>
         <svg class="mapgraphic" viewBox="-24 -22 1056 490" aria-label="Türkiye operasyon haritası"></svg>
         <div class="zoom">
@@ -261,7 +261,9 @@
                     states[(site.Id,sensor.SensorId)] = status == "healthy" && (!config.IsActive || !config.IsEnabled) ? "no-data" : status;
                 });
             _structures = structures;
-            _health = structures.ToDictionary(s=>s.Id,s=>MonitoringHealth.Aggregate(s.Sensors.Select(sensor=>states.GetValueOrDefault((s.Id,sensor.SensorId),"no-data"))));
+            _health = structures.ToDictionary(site => site.Id, site => MonitoringHealth.Aggregate(
+                site.Sensors.Select(sensor => states.GetValueOrDefault((site.Id, sensor.SensorId), "no-data"))
+                    .Where(status => status != "no-data")));
             _selectedStructure = structures.FirstOrDefault(s => s.Id == _selectedStructure?.Id);
             _module ??= await JS.InvokeAsync<IJSObjectReference>("import","./_content/DeYas.DigitalTwin/maps/portal-relief-map.js");
             if (!_mapInitialized)

@@ -31,7 +31,7 @@
         <section class="card p-3 h-100">
             <div class="d-flex align-items-center gap-2 mb-2">
                 <span class="bi bi-image text-success fs-5"></span>
-                <h2 class="h5 mb-0">Yapı görseli</h2>
+                <h2 class="h5 mb-0">Baraj görselleri</h2>
             </div>
             <label class="form-label small fw-semibold mb-1">Yapı seçin</label>
             <SearchableSelect TItem="KtuDeYasPortal.Panel.Domain.Entities.Structure"
@@ -42,6 +42,16 @@
                 Placeholder="Yapı ara…"
                 AllowClear="true"
                 Disabled="@_busy" />
+            @if (ImageStructure is { } structure)
+            {
+                <label for="structure-cover" class="form-label small fw-semibold mt-2">Kart kapağı</label>
+                @if (!string.IsNullOrWhiteSpace(structure.CoverImageUrl))
+                {
+                    <img src="@structure.CoverImageUrl" alt="Kart kapağı" class="asset-preview mb-2" />
+                }
+                <InputFile id="structure-cover" OnChange="@(e => UploadImage(e, true))" accept="image/png,image/jpeg" disabled="@_busy" class="form-control form-control-sm" />
+            }
+            <label for="structure-detail" class="form-label small fw-semibold mt-2">@(ImageStructure is null ? "Yeni yapılar için varsayılan görsel" : "Baraj detay görseli")</label>
             <p class="text-muted small my-2">
                 @(ImageStructure is null
                     ? "Yeni oluşturulan yapılarda gösterilir. Mevcut yapıların görseli değişmez."
@@ -50,7 +60,7 @@
             <img src="@(ImageStructure?.ImageUrl ?? _defaultImageUrl ?? "/images/structures/dam.svg")"
                  alt="Yapı görseli" class="asset-preview mb-3" />
             <label class="form-label small">PNG veya JPEG yükle</label>
-            <InputFile OnChange="UploadImage" accept="image/png,image/jpeg" disabled="@_busy" class="form-control form-control-sm" />
+            <InputFile id="structure-detail" OnChange="@(e => UploadImage(e, false))" accept="image/png,image/jpeg" disabled="@_busy" class="form-control form-control-sm" />
         </section>
     </div>
 
@@ -248,6 +258,7 @@
     private List<Structure> _structures       = [];
     private List<Sensor>    _structureSensors = [];  // seçili yapının sensörleri (detaylı)
 
+    [SupplyParameterFromQuery(Name = "structureId")] public Guid? RequestedStructureId { get; set; }
     private string _imageStructureId  = "";
     private string _modelStructureId  = "";
     private string _sensorStructureId = "";
@@ -285,6 +296,7 @@
             // Önce sensörlü endpoint'i dene, eski sunucuda normal listeye fall back
             try   { _structures = await Structures.GetAllWithSensorsAsync(); }
             catch { _structures = await Structures.GetAllAsync(); }
+            _imageStructureId = _structures.FirstOrDefault(s => s.Id == RequestedStructureId)?.Id.ToString() ?? "";
             _defaultImageUrl = (await api.GetFromJsonAsync<ImageResult>("api/image-assets/default"))?.ImageUrl;
             await Branding.LoadAsync();
             var headings = Branding.Current;
@@ -386,7 +398,7 @@
     }
 
     // ── Upload: yapı görseli ──────────────────────────────────────────────
-    private async Task UploadImage(InputFileChangeEventArgs e)
+    private async Task UploadImage(InputFileChangeEventArgs e, bool cover)
     {
         if (_busy) return;
         _busy = true; _error = null; _success = null;
@@ -400,9 +412,11 @@
             form.Add(content, "file", file.Name);
             if (ImageStructure is { } sel)
             {
-                using var resp = await Clients.CreateClient("timeseries-api").PostAsync($"api/image-assets/structure-image?structureId={sel.Id}", form);
+                using var resp = await Clients.CreateClient("timeseries-api").PostAsync($"api/image-assets/structure-image?structureId={sel.Id}&cover={cover}", form);
                 if (!resp.IsSuccessStatusCode) { _error = (await resp.Content.ReadFromJsonAsync<ErrorResult>())?.Error ?? "Yüklenemedi."; return; }
-                sel.ImageUrl = (await resp.Content.ReadFromJsonAsync<ImageResult>())?.ImageUrl;
+                var url = (await resp.Content.ReadFromJsonAsync<ImageResult>())?.ImageUrl;
+                if (cover) sel.CoverImageUrl = url;
+                else sel.ImageUrl = url;
             }
             else
             {

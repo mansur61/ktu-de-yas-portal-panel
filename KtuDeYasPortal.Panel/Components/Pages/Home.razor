@@ -318,7 +318,7 @@
     }
 
     private static string StructureImage(Structure structure) =>
-        !string.IsNullOrWhiteSpace(structure.ImageUrl) ? structure.ImageUrl : structure.StructureType switch
+        !string.IsNullOrWhiteSpace(structure.CoverImageUrl) ? structure.CoverImageUrl : structure.StructureType switch
         {
             StructureType.Dam => "images/structures/dam.svg",
             StructureType.Bridge => "images/structures/bridge.jpg",

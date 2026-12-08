@@ -153,6 +153,7 @@
     white-space: nowrap;
 }
 
+.structure-card-image-btn,
 .structure-card-delete-btn {
     position: static;
     flex: 0 0 auto;
@@ -169,6 +170,13 @@
     cursor: pointer;
     opacity: .92;
     transition: background 0.15s, color 0.15s;
+}
+
+.structure-card-image-btn:hover,
+.structure-card-image-btn:focus-visible {
+    background: #fff;
+    color: #145b51;
+    border-color: currentColor;
 }
 
 .structure-card-delete-btn:hover {

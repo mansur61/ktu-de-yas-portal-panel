@@ -174,7 +174,8 @@
             </HeaderContent>
             <ItemTemplate>
                     <div class="structure-card @(s.IsActive ? "" : "opacity-60")" @onclick="() => OpenStructureDetail(s.Id)">
-                        @if (!string.IsNullOrWhiteSpace(s.ModelUrl))
+                        @if (!string.IsNullOrWhiteSpace(s.ModelUrl) &&
+                             s.CoverImageUrl?.Contains("/structure-image-content/", StringComparison.OrdinalIgnoreCase) != true)
                         {
                             <model-viewer @key="s.ModelUrl"
                                           class="structure-card-model"
@@ -192,7 +193,7 @@
                         }
                         else
                         {
-                            <img src="@(!string.IsNullOrEmpty(s.ImageUrl) ? s.ImageUrl : GetStructureImagePath(s.StructureType))"
+                            <img src="@(!string.IsNullOrEmpty(s.CoverImageUrl) ? s.CoverImageUrl : GetStructureImagePath(s.StructureType))"
                                  class="structure-card-img" alt="@s.Name"
                                  onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
                             <div class="structure-card-img-placeholder" style="display:none">
@@ -206,6 +207,10 @@
                                     <span>@sensorType</span>
                                 }
                             </div>
+                            <a class="structure-card-image-btn" href="@($"/image-settings?structureId={s.Id}")"
+                               title="Yapı görselini değiştir" aria-label="@($"{s.Name} yapı görselini değiştir")">
+                                <span class="bi bi-image" aria-hidden="true"></span>
+                            </a>
                             <button class="structure-card-delete-btn"
                                     title="Yapıyı sil"
                                     aria-label="@($"{s.Name} yapısını sil")"

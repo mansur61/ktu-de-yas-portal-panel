@@ -16,6 +16,7 @@ public class Structure
     // ── Yapı Tipi ve Görsel ────────────────────────────────────────────────
     public StructureType StructureType { get; set; } = StructureType.Other;
     public string? ImageUrl { get; set; }
+    public string? CoverImageUrl { get; set; }
 
     /// <summary>Yapıya özgü 3D model URL'i (GLB/GLTF/OBJ/FBX).</summary>
     public string? ModelUrl { get; set; }

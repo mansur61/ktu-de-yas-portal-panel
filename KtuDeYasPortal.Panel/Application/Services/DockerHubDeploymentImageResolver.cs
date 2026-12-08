@@ -42,19 +42,20 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
     {
         var client = clients.CreateClient("docker-hub");
         using var response = await client.GetAsync(
-            $"v2/repositories/{Namespace}/{repository}/tags?page_size=100&ordering=last_updated",
+            $"v2/repositories/{Namespace}/{repository}/tags?name=deyas-&page_size=100&ordering=last_updated",
             cancellationToken);
         response.EnsureSuccessStatusCode();
 
         var payload = await response.Content.ReadFromJsonAsync<DockerHubTagsResponse>(
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
         var tag = payload?.Results?
-            .Where(candidate => candidate.Name.StartsWith("dsi-", StringComparison.OrdinalIgnoreCase))
+            .Where(candidate => candidate.Name.StartsWith("deyas-", StringComparison.OrdinalIgnoreCase))
+            .Where(candidate => candidate.Name.Length > 6 && char.IsAsciiDigit(candidate.Name[6]))
             .OrderByDescending(candidate => candidate.LastUpdated)
             .FirstOrDefault();
 
         if (tag is null)
-            throw new InvalidOperationException($"Docker Hub'da {Namespace}/{repository} için yayınlanmış dsi-* etiketi bulunamadı.");
+            throw new InvalidOperationException($"Docker Hub'da {Namespace}/{repository} için yayınlanmış sürümlü deyas-* etiketi bulunamadı.");
 
         return $"{Namespace}/{repository}:{tag.Name}";
     }

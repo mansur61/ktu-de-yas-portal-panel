@@ -229,10 +229,6 @@
                             <div class="structure-card-badges">
                                 <span class="badge" style="background:#6f42c1">@GetStructureLabel(s.StructureType)</span>
                                 <span class="badge bg-primary">@s.SensorCount sensör</span>
-                                @if (!string.IsNullOrWhiteSpace(s.ModelUrl))
-                                {
-                                    <span class="badge bg-success"><span class="bi bi-box-seam me-1"></span>3B model yüklü</span>
-                                }
                             </div>
                             <div class="structure-card-actions">
                                 @{

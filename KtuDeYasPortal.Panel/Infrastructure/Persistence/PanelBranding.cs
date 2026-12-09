@@ -1,3 +1,5 @@
+using DeYas.Contracts;
+
 namespace KtuDeYasPortal.Panel.Infrastructure.Persistence;
 
 public sealed record MenuHeadings(string? MenuTitle = null, string? MenuSubtitle = null,
@@ -24,7 +26,16 @@ public sealed class PanelBranding(PanelApiClients clients)
 
     public void Apply(MenuHeadings headings)
     {
-        Current = headings;
+        Current = headings with
+        {
+            MenuTitle = InstitutionText.Display(headings.MenuTitle),
+            MenuSubtitle = InstitutionText.Display(headings.MenuSubtitle),
+            PanelTitle = InstitutionText.Display(headings.PanelTitle),
+            PanelSubtitle = InstitutionText.Display(headings.PanelSubtitle),
+            LoginHeading = InstitutionText.Display(headings.LoginHeading),
+            LoginDescription = InstitutionText.Display(headings.LoginDescription),
+            LoginLabel = InstitutionText.Display(headings.LoginLabel)
+        };
         Changed?.Invoke();
     }
 

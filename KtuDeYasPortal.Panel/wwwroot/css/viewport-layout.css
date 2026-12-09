@@ -85,7 +85,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .dy-shell,.dy-shell>main,.dy-shell>main>#main-content{background:transparent!important}
 
 /* Panel kabuğu portal ile aynı kurumsal yüzeyi kullanır. Sol taraftaki
-   DE-YAS/DSİ kimliği korunur; üst çubukta ikinci bir logo yoktur. */
+   DE-YAS kimliği korunur; üst çubukta ikinci bir logo yoktur. */
 .dy-shell .sidebar{width:244px;background:#10313c!important;border-right:1px solid #244752!important}
 .dy-shell .top-row{height:58px;background:rgba(255,255,255,.92)!important;border-bottom:1px solid #d5e2dc;box-shadow:0 2px 12px rgba(25,52,43,.035);backdrop-filter:blur(8px)}
 .dy-shell .sidebar .dy-brand{min-height:122px;padding:20px 22px;gap:13px;color:#f4fbfa!important;border-bottom:1px solid rgba(255,255,255,.08)}

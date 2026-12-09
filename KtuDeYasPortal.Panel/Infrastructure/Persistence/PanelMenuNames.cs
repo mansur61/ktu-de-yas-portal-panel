@@ -5,7 +5,7 @@ public sealed class PanelMenuNames(PanelApiClients clients)
 {
     private Dictionary<string,string> labels = new();
     public event Action? Changed;
-    public string Caption(string key) => labels.GetValueOrDefault(key, PortalNavigation.Labels[key]);
+    public string Caption(string key) => InstitutionText.Display(labels.GetValueOrDefault(key)) ?? PortalNavigation.Labels[key];
 
     public async Task LoadAsync()
     {

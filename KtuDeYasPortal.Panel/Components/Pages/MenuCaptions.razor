@@ -30,7 +30,7 @@
         @foreach (var link in links)
         {
             <div class="caption-row" @key="link.Permission">
-                <input aria-label="Özel menü adı" class="form-control" maxlength="80" @bind="link.Caption" />
+                <input aria-label="Özel menü adı" class="form-control" maxlength="80" value="@InstitutionText.Display(link.Caption)" @onchange="e => link.Caption = e.Value?.ToString() ?? string.Empty" />
                 <input aria-label="Menü bağlantısı" class="form-control" maxlength="2048" @bind="link.Url" />
                 <button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>SaveLink(link)">Kaydet</button>
             </div>
@@ -42,7 +42,7 @@
             <div class="caption-row" @key="item.Key">
                 <label for="@item.Key">@item.Value</label>
                 <input class="form-control" id="@item.Key" maxlength="80" placeholder="@item.Value"
-                       value="@labels.GetValueOrDefault(item.Key)" @oninput="e=>labels[item.Key]=e.Value?.ToString() ?? string.Empty" />
+                       value="@InstitutionText.Display(labels.GetValueOrDefault(item.Key))" @oninput="e=>labels[item.Key]=e.Value?.ToString() ?? string.Empty" />
                 <button class="btn btn-outline-primary" disabled="@busy" @onclick="()=>Save(item.Key)">Kaydet</button>
             </div>
         }

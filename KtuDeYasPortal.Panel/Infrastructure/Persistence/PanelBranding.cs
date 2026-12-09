@@ -4,8 +4,8 @@ public sealed record MenuHeadings(string? MenuTitle = null, string? MenuSubtitle
     bool UsePanelHeadings = false, string? PanelTitle = null, string? PanelSubtitle = null,
     string? LoginHeading = null, string? LoginDescription = null, string? LoginLabel = null, string? LoginImageUrl = null)
 {
-    public string InstitutionalTitle => MenuTitle ?? "DSİ";
-    public string InstitutionalSubtitle => MenuSubtitle ?? "Devlet Su İşleri Genel Müdürlüğü";
+    public string InstitutionalTitle => MenuTitle ?? "DE-YAS";
+    public string InstitutionalSubtitle => MenuSubtitle ?? "Deprem Yapı Denetleme";
 }
 
 public sealed class PanelBranding(PanelApiClients clients)

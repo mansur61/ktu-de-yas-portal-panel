@@ -272,10 +272,10 @@
     private IJSObjectReference? _modelViewerModule;
 
     private long    _backgroundVersion = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-    private string _menuTitle = "DSİ", _panelTitle = "DE-YAS", _panelSubtitle = "Yönetim Paneli";
+    private string _menuTitle = "DE-YAS", _panelTitle = "DE-YAS", _panelSubtitle = "Yönetim Paneli";
     private string? _loginHeading, _loginDescription, _loginLabel, _loginImageUrl;
     private bool _usePanelHeadings, _headingsLoaded;
-    private string _institutionalMenuSubtitle = "Devlet Su İşleri Genel Müdürlüğü";
+    private string _institutionalMenuSubtitle = "Deprem Yapı Denetleme";
 
     private Structure? ImageStructure  => _structures.FirstOrDefault(s => s.Id.ToString() == _imageStructureId);
     private Structure? ModelStructure  => _structures.FirstOrDefault(s => s.Id.ToString() == _modelStructureId);

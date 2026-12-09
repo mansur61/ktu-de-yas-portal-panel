@@ -19,7 +19,7 @@
 @inject NavigationManager Nav
 @implements IAsyncDisposable
 
-<PageTitle>Baraj Yönetimi</PageTitle>
+<PageTitle>Yapı Yönetimi</PageTitle>
 
 <style>
     .site-env-group {
@@ -99,15 +99,15 @@
 
     <div class="d-flex justify-content-between align-items-center mb-2 structures-header">
         <div>
-            <div class="dy-eyebrow">Baraj ve Sensör Yönetimi</div><h1 class="mb-2">Barajlar ve saha kurulumu</h1>
-            <small class="text-muted">Barajı tanımlayın, sensörleri ekleyin ve sahaya götürülecek paketi hazırlayın.</small>
+            <div class="dy-eyebrow">Yapı ve Sensör Yönetimi</div><h1 class="mb-2">Yapılar ve saha kurulumu</h1>
+            <small class="text-muted">Yapıyı tanımlayın, sensörleri ekleyin ve sahaya götürülecek paketi hazırlayın.</small>
         </div>
         <div class="d-flex gap-2 align-items-center">
 
             @if (_manageAccess.IsAdmin)
             {
                 <button class="btn btn-primary" @onclick="ShowCreateWizard">
-                    <span class="bi bi-plus-lg me-1"></span> Yeni Baraj
+                    <span class="bi bi-plus-lg me-1"></span> Yeni Yapı
                 </button>
             }
         </div>
@@ -128,7 +128,7 @@
     {
         <div class="alert alert-info d-flex align-items-center gap-3">
             <span class="bi bi-info-circle-fill fs-4"></span>
-            <div>Henüz baraj tanımlanmamış. <strong>Yeni Baraj</strong> butonuyla ekleyebilirsiniz.</div>
+            <div>Henüz yapı tanımlanmamış. <strong>Yeni Yapı</strong> butonuyla ekleyebilirsiniz.</div>
         </div>
     }
     else
@@ -170,7 +170,7 @@
         <div class="structures-grid-area">
         <ResponsiveGrid Items="FilteredStructures" ItemHeight="330" MinimumWidth="300" FillAvailable="true" PaginationInHeader="true" MaxColumns="3" MinRows="1" MaxRows="3" ResetKey="@($"{_structureSearch}|{_structureProvinceFilter}|{_structureIdFilter}")" Context="s">
             <HeaderContent>
-                <div class="structures-listhead"><strong>Baraj listesi</strong><span>@FilteredStructures.Count kayıt</span></div>
+                <div class="structures-listhead"><strong>Yapı listesi</strong><span>@FilteredStructures.Count kayıt</span></div>
             </HeaderContent>
             <ItemTemplate>
                     <div class="structure-card position-relative @(s.IsActive ? "" : "opacity-60")" @onclick="() => OpenStructureDetail(s.Id)">
@@ -193,7 +193,7 @@
                         }
                         else
                         {
-                            <img src="@(!string.IsNullOrEmpty(s.CoverImageUrl) ? s.CoverImageUrl : GetStructureImagePath(s.StructureType))"
+                            <img src="@(StructureImage(s.StructureType, s.CoverImageUrl))"
                                  class="structure-card-img" alt="@s.Name"
                                  onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" />
                             <div class="structure-card-img-placeholder" style="display:none">
@@ -307,12 +307,12 @@
     @if (!string.IsNullOrWhiteSpace(_saveError)) { <div class="alert alert-danger m-3" role="alert">@_saveError</div> }
     @if (!string.IsNullOrWhiteSpace(_setupNotice)) { <div class="alert alert-info m-3" role="status">@_setupNotice</div> }
         <div class="create-panel-header">
-            <strong><span class="me-2">🏔️</span>Baraj ve saha kurulumu</strong>
+            <strong><span class="me-2">🏔️</span>Yapı ve saha kurulumu</strong>
             <button class="btn btn-sm btn-outline-light" @onclick="CancelCreate">Kurulumu kapat</button>
         </div>
 
         <div class="create-steps">
-          <button class="create-step @(_wizardStep == 2 ? "active" : "done")" @onclick="BackFromStep3" aria-expanded="@(_wizardStep == 2)"><span class="create-step-num">1</span>Baraj bilgileri</button>
+          <button class="create-step @(_wizardStep == 2 ? "active" : "done")" @onclick="BackFromStep3" aria-expanded="@(_wizardStep == 2)"><span class="create-step-num">1</span>Yapı bilgileri</button>
           <button class="create-step @(_wizardStep == 4 ? "active" : "")" @onclick="OpenSetupStep" disabled="@(_createdStructureId == Guid.Empty || _isSaving || string.IsNullOrWhiteSpace(_newProvince) || string.IsNullOrWhiteSpace(_newDistrict))" aria-expanded="@(_wizardStep == 4)"><span class="create-step-num">2</span>Sensörler ve veri kaynakları</button>
           <button class="create-step @(_wizardStep == 5 ? "active" : "")" @onclick="OpenDeploymentStep" disabled="@(_createdStructureId == Guid.Empty || _setupSaving)" aria-expanded="@(_wizardStep == 5)"><span class="create-step-num">3</span>Saha ZIP’ini hazırla</button>
         </div>
@@ -323,13 +323,13 @@
             <div hidden="@(_wizardStep != 2)">
                 <div class="row g-3">
                     <div class="col-md-6">
-                        <label for="setup-name" class="form-label fw-semibold">Baraj adı <span class="text-danger">*</span></label>
+                        <label for="setup-name" class="form-label fw-semibold">Yapı adı <span class="text-danger">*</span></label>
                         <input id="setup-name" class="form-control" @bind="_newName" @bind:event="oninput" placeholder="Örn: Yusufeli Barajı" />
                     </div>
                     <div class="col-12">
                         <label class="form-label fw-semibold">Yapı Türü</label>
                         <div class="d-flex flex-wrap gap-2">
-                            @foreach (var type in AvailableStructureTypes)
+                            @foreach (var type in _structureTypes)
                             {
                                 var selected = _newType == type.Key;
                                 <button type="button"
@@ -345,7 +345,7 @@
                         <label class="form-label fw-semibold">Durum</label>
                         <div class="form-check mt-2">
                             <input class="form-check-input" type="checkbox" @bind="_newIsActive" id="chkActive" />
-                            <label class="form-check-label" for="chkActive">Aktif baraj kaydı</label><div class="form-text">Aktif kayıt, merkezi veri toplama servislerinin baraj listesine dahil edilir. Kapatmak kaydı silmez. Veri toplamayı başlatmak veya durdurmak baraj kartından ayrıca yapılır.</div>
+                            <label class="form-check-label" for="chkActive">Aktif yapı kaydı</label><div class="form-text">Aktif kayıt, merkezi veri toplama servislerinin yapı listesine dahil edilir. Kapatmak kaydı silmez. Veri toplamayı başlatmak veya durdurmak yapı kartından ayrıca yapılır.</div>
                         </div>
                     </div>
                     <div class="col-12">
@@ -363,7 +363,7 @@
                                 <option value="@p">@p</option>
                             }
                         </select>
-                        @if(RegionFor(_newProvince) is {} regionnew){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @regionnew.Name</div>@if(regionnew.Notes.Length>0){<div class="small text-muted">@regionnew.Notes</div>}}else if(!string.IsNullOrEmpty(_newProvince)){<div class="small text-warning">DSİ bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
+                        @if(RegionFor(_newProvince) is {} regionnew){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @(DeYas.Contracts.InstitutionText.Display(regionnew.Name))</div>@if(regionnew.Notes.Length>0){<div class="small text-muted">@(DeYas.Contracts.InstitutionText.Display(regionnew.Notes))</div>}}else if(!string.IsNullOrEmpty(_newProvince)){<div class="small text-warning">DE-YAS bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
 
                     </div>
                     <div class="col-md-4">
@@ -633,7 +633,7 @@
                 }
               }
               <div class="dy-guide mt-3"><h3 class="h6">Saha dosyasını ayrıca doldurmanız gerekmez</h3><p>Burada seçtiğiniz kaynaklar saha ayarlarına ve ZIP'e otomatik yazılır. Sensörün kaydedilmesi ile gerçek veri gelmesi ayrı gösterilir.</p></div>
-              <div class="d-flex flex-wrap justify-content-between gap-2 mt-4"><button class="btn btn-outline-secondary" @onclick="BackFromStep3">← Baraj bilgileri</button><button class="btn btn-outline-secondary" @onclick="SaveFieldSetupAsync" disabled="@_setupSaving">@(_setupSaving ? StructureSavingLabel : $"{StructureSaveVerb}, sonra devam et")</button><button class="btn btn-primary" @onclick="GoToDeploymentStep" disabled="@(_setupSaving || !HasSetupSources)">@(_setupSaving ? StructureSavingLabel : $"{StructureSaveVerb} ve ZIP hazırla →")</button></div>
+              <div class="d-flex flex-wrap justify-content-between gap-2 mt-4"><button class="btn btn-outline-secondary" @onclick="BackFromStep3">← Yapı bilgileri</button><button class="btn btn-outline-secondary" @onclick="SaveFieldSetupAsync" disabled="@_setupSaving">@(_setupSaving ? StructureSavingLabel : $"{StructureSaveVerb}, sonra devam et")</button><button class="btn btn-primary" @onclick="GoToDeploymentStep" disabled="@(_setupSaving || !HasSetupSources)">@(_setupSaving ? StructureSavingLabel : $"{StructureSaveVerb} ve ZIP hazırla →")</button></div>
             </div>
 
             <div hidden="@(_wizardStep != 5)">
@@ -686,7 +686,7 @@
     <div class="structure-detail-panel mb-4">
         <div class="structure-detail-header">
             <div class="d-flex align-items-center gap-2 overflow-hidden">
-                <img src="@(_editingStructure.ImageUrl ?? GetStructureImagePath(_editingStructure.StructureType))"
+                <img src="@(StructureImage(_editingStructure.StructureType, _editingStructure.ImageUrl))"
                      style="width:2rem;height:2rem;object-fit:contain;border-radius:4px;flex-shrink:0"
                      alt="@_editingStructure.Name"
                      onerror="this.onerror=null;this.src=''" />
@@ -1259,7 +1259,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Yapı Tipi</label>
                     <select class="form-select" @bind="_editType">
-                        @foreach (var st in AvailableStructureTypes)
+                        @foreach (var st in _structureTypes)
                         {
                             <option value="@st.Key">@st.Value.Label</option>
                         }
@@ -1299,7 +1299,7 @@
                         @foreach (var p in _provinces)
                         { <option value="@p">@p</option> }
                     </select>
-                        @if(RegionFor(_editProvince) is {} regionedit){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @regionedit.Name</div>@if(regionedit.Notes.Length>0){<div class="small text-muted">@regionedit.Notes</div>}}else if(!string.IsNullOrEmpty(_editProvince)){<div class="small text-warning">DSİ bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
+                        @if(RegionFor(_editProvince) is {} regionedit){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @(DeYas.Contracts.InstitutionText.Display(regionedit.Name))</div>@if(regionedit.Notes.Length>0){<div class="small text-muted">@(DeYas.Contracts.InstitutionText.Display(regionedit.Notes))</div>}}else if(!string.IsNullOrEmpty(_editProvince)){<div class="small text-warning">DE-YAS bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
 
                 </div>
                 <div class="col-md-4">
@@ -1834,11 +1834,6 @@
         [StructureType.Building] = new("Bina",     "🏢", "/images/structures/building.svg"),
         [StructureType.Other]    = new("Diğer",    "📍", "/images/structures/other.svg"),
     };
-
-    private IEnumerable<KeyValuePair<StructureType, TypeInfo>> AvailableStructureTypes =>
-        string.Equals(Configuration["Panel:StructureAll"], "dam", StringComparison.OrdinalIgnoreCase)
-            ? _structureTypes.Where(x => x.Key == StructureType.Dam)
-            : _structureTypes;
 
     private readonly Dictionary<string, SensorTypeInfo> _sensorTypeInfos = new()
     {
@@ -2637,7 +2632,7 @@
         _wizSensorPage          = 0;
         _newType                = StructureType.Dam;
         _newName                = "";
-        _newDescription         = "";
+        _newDescription         = "Deprem Yapı Denetleme";
         _newIsActive            = true;
         _newProvince            = "";
         _newDistrict            = "";
@@ -3385,9 +3380,7 @@
 
         // Eski kayıtlarda ImageUrl boş olabilir; yapı tipinin varsayılan görseli
         // sensör konumlandırma overlay'i için de kullanılmalıdır.
-        var imgUrl = string.IsNullOrWhiteSpace(_editingStructure.ImageUrl)
-            ? GetStructureImagePath(_editingStructure.StructureType)
-            : _editingStructure.ImageUrl;
+        var imgUrl = StructureImage(_editingStructure.StructureType, _editingStructure.ImageUrl);
         try { await JS.InvokeVoidAsync("initStructureImage", "structure-image", imgUrl, sensors); }
         catch { }
     }
@@ -3986,6 +3979,10 @@
     // ── Yardımcılar ───────────────────────────────────────────────────────────
     private string GetStructureEmoji(StructureType t) =>
         _structureTypes.TryGetValue(t, out var v) ? v.Emoji : "📍";
+
+    private string StructureImage(StructureType type, string? image) =>
+        string.IsNullOrWhiteSpace(image) ? GetStructureImagePath(type) :
+            DeYas.Contracts.StructureAppearance.ImageFor(type.ToString(), image);
 
     private string GetStructureImagePath(StructureType t) =>
         _structureTypes.TryGetValue(t, out var v) ? v.ImagePath : "/images/structures/other.svg";

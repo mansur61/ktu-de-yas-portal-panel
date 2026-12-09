@@ -71,19 +71,17 @@ public partial class Structures
     private async Task DownloadSavedPackageAsync(Guid id)
     {
         if (_packageBusy) return;
-        var access = await SetupAccess.GetAsync(BarajPermissions.Manage, PortalMenuPermissions.Structures);
-        if (!access.IsAdmin && !access.StructureIds.Contains(id))
-        {
-            _simulationErrorMessage = "Saha ZIP’ini indirmek için bu barajın yönetim yetkisi gerekir.";
-            return;
-        }
-        await ResumeSetupAsync(id);
-        _showCreateWizard = false;
-        if (_createdStructureId != id) return;
-        _deploymentSecrets["DEYAS_JWT_SIGNING_KEY"] = access.IsAdmin ? Configuration["Jwt:SigningKey"] ?? "" : "";
         _packageBusy = true;
         try
         {
+            var access = await SetupAccess.GetAsync(BarajPermissions.Manage, PortalMenuPermissions.Structures);
+            if (!access.IsAdmin && !access.StructureIds.Contains(id))
+            {
+                _simulationErrorMessage = "Saha ZIP’ini indirmek için bu barajın yönetim yetkisi gerekir.";
+                return;
+            }
+            if (!await ResumeSetupAsync(id, showWizard: false)) return;
+            _deploymentSecrets["DEYAS_JWT_SIGNING_KEY"] = access.IsAdmin ? Configuration["Jwt:SigningKey"] ?? "" : "";
             if (!ValidatePackageInputs()) { _simulationErrorMessage = _saveError; return; }
             await DownloadDeploymentPackageCoreAsync();
             if (!string.IsNullOrEmpty(_saveError)) _simulationErrorMessage = _saveError;
@@ -92,13 +90,13 @@ public partial class Structures
         finally { _packageBusy = false; }
     }
 
-    private async Task ResumeSetupAsync(Guid id)
+    private async Task<bool> ResumeSetupAsync(Guid id, bool showWizard = true)
     {
         try
         {
             var structure = await StructureUC.GetByIdAsync(id);
-            if (structure is null) { _simulationErrorMessage = "Baraj kaydı bulunamadı. Listeyi yenileyin."; return; }
-            ShowCreateWizard();
+            if (structure is null) { _simulationErrorMessage = "Baraj kaydı bulunamadı. Listeyi yenileyin."; return false; }
+            InitializeSetupWizard(showWizard);
             _createdStructureId = structure.Id;
             _wizardModelUrl = structure.ModelUrl;
             _wizardImageUrl = structure.ImageUrl;
@@ -171,8 +169,9 @@ public partial class Structures
             await RefreshDiscoveredSensorsAsync();
             _wizardStep = 4;
             _setupNotice = "Kayıtlı kurulum açıldı. Baraj kimliği ve sensör ilişkileri korunur. Şifreleri gerektiğinde paket adımında yeniden girin.";
+            return true;
         }
-        catch (Exception ex) { _saveError = $"Kurulum açılamadı. Kayıtlarınız korunuyor. {ex.Message}"; _simulationErrorMessage = _saveError; }
+        catch (Exception ex) { _saveError = $"Kurulum açılamadı. Kayıtlarınız korunuyor. {ex.Message}"; _simulationErrorMessage = _saveError; return false; }
     }
 
 

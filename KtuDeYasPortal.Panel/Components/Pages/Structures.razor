@@ -243,13 +243,14 @@
                                 @{
                                     var running = IsLocalPipelineEnabled(s.Id);
                                     var known = _localPipelineStates.ContainsKey(s.Id);
+                                    var liveEnabled = running && s.PortalLiveEnabled == true;
                                     var busy = _startingStructureIds.Contains(s.Id) || _stoppingStructureIds.Contains(s.Id) || _savingModes.Contains(s.Id);
                                 }
                                 <div class="d-inline-flex gap-1" role="group" aria-label="Yerel akış">
                                     <IconActionButton Icon="@(running ? "bi-stop-fill" : "bi-play-fill")"
                                         Tone="@(running ? "danger" : "success")"
                                         Label="@(!known ? "Yerel akış durumu okunamadı" : running ? "Yerel akışı durdur" : "Yerel akışı başlat")"
-                                        Disabled="@(!known || busy || (!running && GetStartDisabled(s)))"
+                                        Disabled="@(!known || busy || _savingPortalLive.Contains(s.Id) || (!running && GetStartDisabled(s)))"
                                         OnClick="() => running ? StopStructureSimulationAsync(s.Id) : StartStructureSimulationAsync(s.Id)" />
                                     @if (running)
                                     {
@@ -284,10 +285,10 @@
                                         Disabled="@(unavailable || _savingForwarding.Contains(s.Id) || !forwardingKnown)"
                                         OnClick="() => SetStructureForwardingAsync(s.Id, !fwActive)" />
                                 }
-                                <IconActionButton Icon="@(s.PortalLiveEnabled == true ? "bi-broadcast" : "bi-pause-circle")"
-                                    Tone="@(s.PortalLiveEnabled == true ? "success" : "neutral")"
-                                    Label="@(s.PortalLiveEnabled switch { true => $"{s.Name} için canlı akışı kapat", false => $"{s.Name} için canlı akışı aç", null => $"{s.Name} için canlı akış durumu okunamadı" })"
-                                    Disabled="@(!s.PortalLiveEnabled.HasValue || _savingPortalLive.Contains(s.Id))"
+                                <IconActionButton Icon="@(liveEnabled ? "bi-broadcast" : "bi-pause-circle")"
+                                    Tone="@(liveEnabled ? "success" : "neutral")"
+                                    Label="@(!known ? "Yerel akış durumu okunamadı" : !running ? $"{s.Name} için canlı akış kapalı. Önce yerel akışı başlatın." : s.PortalLiveEnabled switch { true => $"{s.Name} için canlı akışı kapat", false => $"{s.Name} için canlı akışı aç", null => $"{s.Name} için canlı akış durumu okunamadı" })"
+                                    Disabled="@(!running || busy || !s.PortalLiveEnabled.HasValue || _savingPortalLive.Contains(s.Id))"
                                     OnClick="() => SetPortalLiveAsync(s)" />
                                 <IconActionButton Icon="bi-file-earmark-zip" Label="Saha ZIP’ini indir" Tone="neutral" OnClick="() => DownloadSavedPackageAsync(s.Id)" />
                             </div>
@@ -1531,7 +1532,7 @@
     private readonly HashSet<Guid> _savingMonitoring = new();
     private Dictionary<Guid, bool> _localPipelineStates = new();
     private Dictionary<Guid, Dictionary<string, EdgeDeviceLifecycleState>> _deviceLifecycleStates = new();
-    private sealed record StructureRoutingConfiguration(bool MonitoringEnabled, bool ForwardingEnabled, bool? LocalMonitoringEnabled);
+    private sealed record StructureRoutingConfiguration(bool MonitoringEnabled, bool ForwardingEnabled, bool? LocalMonitoringEnabled, bool? PortalLiveEnabled);
     private readonly Dictionary<Guid,bool?> _desiredModes = new(), _appliedModes = new();
     private readonly HashSet<Guid> _savingModes = new();
     private static string ModeLabel(bool? value) => value switch { true => "Sahadan İzle", false => "Sahada Tut", null => "Mod okunamadı" };
@@ -1539,23 +1540,36 @@
     private readonly HashSet<Guid> _savingPortalLive = [];
     private async Task SetPortalLiveAsync(Structure structure)
     {
-        if (structure.PortalLiveEnabled is not bool current || !_savingPortalLive.Add(structure.Id)) return;
+        if (!IsLocalPipelineEnabled(structure.Id) || _startingStructureIds.Contains(structure.Id) ||
+            _stoppingStructureIds.Contains(structure.Id) || structure.PortalLiveEnabled is not bool current ||
+            !_savingPortalLive.Add(structure.Id)) return;
         _liveNotices.Remove(structure.Id);
         try
         {
-            using var client = ImageClients.CreateClient("timeseries-api");
-            using var response = await client.PutAsJsonAsync($"api/structures/{structure.Id}/portal-live", new { enabled = !current });
-            response.EnsureSuccessStatusCode();
-            structure.PortalLiveEnabled = !current;
-            if (_structures?.FirstOrDefault(s => s.Id == structure.Id) is { } card)
-                card.PortalLiveEnabled = !current;
+            var state = await StructureSimClient.GetStateAsync(structure.EdgeApiUrl!, structure.Id);
+            if (state.StructureId != structure.Id || !state.LocalPipelinesEnabled)
+            {
+                _localPipelineStates[structure.Id] = false;
+                return;
+            }
+            await SavePortalLiveAsync(structure, !current);
             _liveNotices[structure.Id] = ($"{structure.Name} için canlı akış {(current ? "kapatıldı" : "açıldı")}.", false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
         {
             _liveNotices[structure.Id] = ($"{structure.Name} için canlı akış ayarı kaydedilemedi. Tekrar deneyin.", true);
         }
         finally { _savingPortalLive.Remove(structure.Id); }
+    }
+
+    private async Task SavePortalLiveAsync(Structure structure, bool enabled)
+    {
+        using var client = ImageClients.CreateClient("timeseries-api");
+        using var response = await client.PutAsJsonAsync($"api/structures/{structure.Id}/portal-live", new { enabled });
+        response.EnsureSuccessStatusCode();
+        structure.PortalLiveEnabled = enabled;
+        if (_structures?.FirstOrDefault(s => s.Id == structure.Id) is { } card)
+            card.PortalLiveEnabled = enabled;
     }
 
     private async Task SetLocalModeAsync(Structure s, bool enabled)
@@ -2252,6 +2266,9 @@
             if (result.Configuration is not null)
             {
                 _desiredModes[result.Id] = result.Configuration.LocalMonitoringEnabled;
+                if (!_savingPortalLive.Contains(result.Id) && !_startingStructureIds.Contains(result.Id) &&
+                    _structures.FirstOrDefault(s => s.Id == result.Id) is { } card)
+                    card.PortalLiveEnabled = result.Configuration.PortalLiveEnabled;
                 if (_monitoringStates.GetValueOrDefault(result.Id) == result.Configuration.MonitoringEnabled)
                     _userModifiedMonitoring.Remove(result.Id);
                 if (!_userModifiedMonitoring.Contains(result.Id))
@@ -2288,7 +2305,7 @@
 
         foreach (var result in await Task.WhenAll(checks))
         {
-            if (result.Success && result.State is not null)
+            if (result.Success && result.State?.StructureId == result.Id)
             {
                 _localPipelineStates[result.Id] = result.State.LocalPipelinesEnabled;
                 _appliedModes[result.Id] = result.State.LocalMonitoringEnabled;
@@ -2367,7 +2384,7 @@
 
     private async Task StartStructureSimulationAsync(Guid structureId)
     {
-        if (_startingStructureIds.Contains(structureId))
+        if (_startingStructureIds.Contains(structureId) || _savingPortalLive.Contains(structureId))
             return;
 
         _simulationErrorMessage = null;
@@ -2402,6 +2419,15 @@
 
             _runningStructureIds.Add(structureId);
             _localPipelineStates[structureId] = true;
+            _liveNotices.Remove(structureId);
+            try
+            {
+                await SavePortalLiveAsync(structure, true);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                _liveNotices[structureId] = ($"{structureName} için yerel akış başladı. Canlı akış ayarı kaydedilemedi.", true);
+            }
         }
         catch (Exception ex)
         {
@@ -2419,7 +2445,7 @@
 
     private async Task StopStructureSimulationAsync(Guid structureId)
     {
-        if (_stoppingStructureIds.Contains(structureId))
+        if (_stoppingStructureIds.Contains(structureId) || _savingPortalLive.Contains(structureId))
             return;
 
         _simulationErrorMessage  = null;
@@ -2438,6 +2464,7 @@
             SetStatus($"{structure.Name} için saha yerel akışı durduruldu.", "stopped");
             _runningStructureIds.Remove(structureId);
             _localPipelineStates[structureId] = false;
+            _liveNotices.Remove(structureId);
         }
         catch (Exception ex)
         {

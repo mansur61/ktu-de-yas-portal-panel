@@ -275,6 +275,11 @@
                                         Disabled="@(unavailable || _savingForwarding.Contains(s.Id) || !forwardingKnown)"
                                         OnClick="() => SetStructureForwardingAsync(s.Id, !fwActive)" />
                                 }
+                                <IconActionButton Icon="@(s.PortalLiveEnabled == true ? "bi-broadcast" : "bi-pause-circle")"
+                                    Tone="@(s.PortalLiveEnabled == true ? "success" : "neutral")"
+                                    Label="@(s.PortalLiveEnabled switch { true => "Portal canlı akışı açık · Kapat", false => "Portal canlı akışı kapalı · Aç", null => "Portal canlı akış ayarı okunamadı" })"
+                                    Disabled="@(!s.PortalLiveEnabled.HasValue || _savingPortalLive.Contains(s.Id))"
+                                    OnClick="() => SetPortalLiveAsync(s)" />
                                 <IconActionButton Icon="bi-file-earmark-zip" Label="Saha ZIP’ini indir" Tone="neutral" OnClick="() => DownloadSavedPackageAsync(s.Id)" />
                             </div>
                         </div>
@@ -1521,6 +1526,27 @@
     private readonly Dictionary<Guid,bool?> _desiredModes = new(), _appliedModes = new();
     private readonly HashSet<Guid> _savingModes = new();
     private static string ModeLabel(bool? value) => value switch { true => "Sahadan İzle", false => "Sahada Tut", null => "Mod okunamadı" };
+    private readonly HashSet<Guid> _savingPortalLive = [];
+    private async Task SetPortalLiveAsync(Structure structure)
+    {
+        if (structure.PortalLiveEnabled is not bool current || !_savingPortalLive.Add(structure.Id)) return;
+        try
+        {
+            using var client = ImageClients.CreateClient("timeseries-api");
+            using var response = await client.PutAsJsonAsync($"api/structures/{structure.Id}/portal-live", new { enabled = !current });
+            response.EnsureSuccessStatusCode();
+            structure.PortalLiveEnabled = !current;
+            if (_structures?.FirstOrDefault(s => s.Id == structure.Id) is { } card)
+                card.PortalLiveEnabled = !current;
+            SetStatus($"{structure.Name} için portal canlı akışı {(current ? "kapatıldı" : "açıldı")}.", "info");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _simulationErrorMessage = $"Portal canlı akış ayarı kaydedilemedi: {ex.Message}";
+        }
+        finally { _savingPortalLive.Remove(structure.Id); }
+    }
+
     private async Task SetLocalModeAsync(Structure s, bool enabled)
     {
         if (!_savingModes.Add(s.Id)) return;

@@ -173,7 +173,7 @@
                 <div class="structures-listhead"><strong>Baraj listesi</strong><span>@FilteredStructures.Count kayıt</span></div>
             </HeaderContent>
             <ItemTemplate>
-                    <div class="structure-card @(s.IsActive ? "" : "opacity-60")" @onclick="() => OpenStructureDetail(s.Id)">
+                    <div class="structure-card position-relative @(s.IsActive ? "" : "opacity-60")" @onclick="() => OpenStructureDetail(s.Id)">
                         @if (!string.IsNullOrWhiteSpace(s.ModelUrl) &&
                              s.CoverImageUrl?.Contains("/structure-image-content/", StringComparison.OrdinalIgnoreCase) != true)
                         {
@@ -218,6 +218,15 @@
                                 <span class="bi bi-trash"></span>
                             </button>
                         </div>
+                        @if (_liveNotices.TryGetValue(s.Id, out var notice))
+                        {
+                            <div class="alert @(notice.Error ? "alert-danger" : "alert-success") position-absolute top-50 start-0 end-0 translate-middle-y mx-2 px-2 py-1 d-flex align-items-center gap-2 shadow-sm"
+                                 role="@(notice.Error ? "alert" : "status")" @onclick:stopPropagation="true">
+                                <small>@notice.Message</small>
+                                <button type="button" class="btn-close ms-auto" aria-label="Bildirimi kapat"
+                                        @onclick="() => _liveNotices.Remove(s.Id)"></button>
+                            </div>
+                        }
                         <div class="structure-card-body">
                             <div class="structure-card-title" title="@s.Name">@s.Name</div>
                             <div class="structure-card-id" title="Yapı No: @s.Id">Yapı No: @s.Id</div>
@@ -277,7 +286,7 @@
                                 }
                                 <IconActionButton Icon="@(s.PortalLiveEnabled == true ? "bi-broadcast" : "bi-pause-circle")"
                                     Tone="@(s.PortalLiveEnabled == true ? "success" : "neutral")"
-                                    Label="@(s.PortalLiveEnabled switch { true => "Portal canlı akışı açık · Kapat", false => "Portal canlı akışı kapalı · Aç", null => "Portal canlı akış ayarı okunamadı" })"
+                                    Label="@(s.PortalLiveEnabled switch { true => $"{s.Name} için canlı akışı kapat", false => $"{s.Name} için canlı akışı aç", null => $"{s.Name} için canlı akış durumu okunamadı" })"
                                     Disabled="@(!s.PortalLiveEnabled.HasValue || _savingPortalLive.Contains(s.Id))"
                                     OnClick="() => SetPortalLiveAsync(s)" />
                                 <IconActionButton Icon="bi-file-earmark-zip" Label="Saha ZIP’ini indir" Tone="neutral" OnClick="() => DownloadSavedPackageAsync(s.Id)" />
@@ -1526,10 +1535,12 @@
     private readonly Dictionary<Guid,bool?> _desiredModes = new(), _appliedModes = new();
     private readonly HashSet<Guid> _savingModes = new();
     private static string ModeLabel(bool? value) => value switch { true => "Sahadan İzle", false => "Sahada Tut", null => "Mod okunamadı" };
+    private readonly Dictionary<Guid, (string Message, bool Error)> _liveNotices = [];
     private readonly HashSet<Guid> _savingPortalLive = [];
     private async Task SetPortalLiveAsync(Structure structure)
     {
         if (structure.PortalLiveEnabled is not bool current || !_savingPortalLive.Add(structure.Id)) return;
+        _liveNotices.Remove(structure.Id);
         try
         {
             using var client = ImageClients.CreateClient("timeseries-api");
@@ -1538,11 +1549,11 @@
             structure.PortalLiveEnabled = !current;
             if (_structures?.FirstOrDefault(s => s.Id == structure.Id) is { } card)
                 card.PortalLiveEnabled = !current;
-            SetStatus($"{structure.Name} için portal canlı akışı {(current ? "kapatıldı" : "açıldı")}.", "info");
+            _liveNotices[structure.Id] = ($"{structure.Name} için canlı akış {(current ? "kapatıldı" : "açıldı")}.", false);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            _simulationErrorMessage = $"Portal canlı akış ayarı kaydedilemedi: {ex.Message}";
+            _liveNotices[structure.Id] = ($"{structure.Name} için canlı akış ayarı kaydedilemedi. Tekrar deneyin.", true);
         }
         finally { _savingPortalLive.Remove(structure.Id); }
     }

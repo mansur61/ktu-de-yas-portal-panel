@@ -79,7 +79,7 @@
    ══════════════════════════════════════════════════════════════════ *@
 @if (_editingStructure == null && !_showCreateWizard)
 {
-<div class="structures-page">
+<div class="structures-page" inert="@_packageBusy">
     @if (!string.IsNullOrWhiteSpace(_simulationStatusMessage))
     {
         <div class="alert @_simulationStatusAlertClass d-flex align-items-center gap-2 mb-2 py-2 structures-alert-banner">
@@ -302,7 +302,7 @@
 @* ══════════════════════════════════════════════════════════════════
    YENİ YAPI OLUŞTURMA — 3 ADIM
    ══════════════════════════════════════════════════════════════════ *@
-<div class="create-structure-panel mb-4" hidden="@(!_showCreateWizard)">
+<div class="create-structure-panel mb-4" hidden="@(!_showCreateWizard)" inert="@_packageBusy">
     @if (!string.IsNullOrWhiteSpace(_saveError)) { <div class="alert alert-danger m-3" role="alert">@_saveError</div> }
     @if (!string.IsNullOrWhiteSpace(_setupNotice)) { <div class="alert alert-info m-3" role="status">@_setupNotice</div> }
         <div class="create-panel-header">
@@ -2588,6 +2588,11 @@
             return;
         }
 
+        InitializeSetupWizard(showWizard: true);
+    }
+
+    private void InitializeSetupWizard(bool showWizard)
+    {
         _wizardCustomGlbFailed = false;
         _wizardModelUrl = _wizardImageUrl = null;
         _sourceTcp = _sourceUdp = _sourceMqtt = false;
@@ -2598,7 +2603,7 @@
         _saveError = null;
         _packageDownloaded = false;
         _newEdgeApiUrl = string.Empty;
-        _showCreateWizard       = true;
+        _showCreateWizard       = showWizard;
         _wizardStep             = 2;
         _wizTab                 = "sensors";
         _wizSensorSearch        = string.Empty;
@@ -2947,7 +2952,7 @@
         try { _cameraSettings.ToJson(structureId: _createdStructureId); _cameraSettings.LinuxUsbDevices(); }
         catch (Exception ex) { _saveError = ex.Message; return; }
         var structure = await StructureUC.GetByIdAsync(_createdStructureId);
-        if (structure is null) return;
+        if (structure is null) { _saveError = "Baraj kaydı bulunamadı. Listeyi yenileyin."; return; }
 
         structure.Name = _setupName.Trim();
         structure.NodeRedUrl = BuildNodeRedPublicUrl();

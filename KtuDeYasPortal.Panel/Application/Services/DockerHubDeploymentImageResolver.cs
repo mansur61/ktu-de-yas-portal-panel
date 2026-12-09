@@ -1,5 +1,4 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 
 namespace KtuDeYasPortal.Panel.Application.Services;
 
@@ -41,25 +40,26 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
     private async Task<string> ResolveImageAsync(string repository, CancellationToken cancellationToken)
     {
         var client = clients.CreateClient("docker-hub");
-        using var response = await client.GetAsync(
-            $"v2/repositories/{Namespace}/{repository}/tags?name=deyas-&page_size=100&ordering=last_updated",
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
+        const string prefix = "deyas-";
+        for (var page = 1; ; page++)
+        {
+            using var response = await client.GetAsync(
+                $"v2/repositories/{Namespace}/{repository}/tags?name={prefix}&page_size=100&ordering=last_updated&page={page}",
+                cancellationToken);
+            response.EnsureSuccessStatusCode();
 
-        var payload = await response.Content.ReadFromJsonAsync<DockerHubTagsResponse>(
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken);
-        var tag = payload?.Results?
-            .Where(candidate => candidate.Name.StartsWith("deyas-", StringComparison.OrdinalIgnoreCase))
-            .Where(candidate => candidate.Name.Length > 6 && char.IsAsciiDigit(candidate.Name[6]))
-            .OrderByDescending(candidate => candidate.LastUpdated)
-            .FirstOrDefault();
+            var payload = await response.Content.ReadFromJsonAsync<DockerHubTagsResponse>(cancellationToken);
+            var tag = payload?.Results?.FirstOrDefault(candidate =>
+                candidate.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                candidate.Name.Length > prefix.Length && char.IsAsciiDigit(candidate.Name[prefix.Length]));
+            if (tag is not null)
+                return $"{Namespace}/{repository}:{tag.Name}";
 
-        if (tag is null)
-            throw new InvalidOperationException($"Docker Hub'da {Namespace}/{repository} için yayınlanmış sürümlü deyas-* etiketi bulunamadı.");
-
-        return $"{Namespace}/{repository}:{tag.Name}";
+            if (string.IsNullOrEmpty(payload?.Next))
+                throw new InvalidOperationException($"Docker Hub'da {Namespace}/{repository} için yayınlanmış sürümlü {prefix}* etiketi bulunamadı.");
+        }
     }
 
-    private sealed record DockerHubTagsResponse(IReadOnlyList<DockerHubTag>? Results);
-    private sealed record DockerHubTag(string Name, DateTimeOffset LastUpdated);
+    private sealed record DockerHubTagsResponse(string? Next, IReadOnlyList<DockerHubTag>? Results);
+    private sealed record DockerHubTag(string Name);
 }

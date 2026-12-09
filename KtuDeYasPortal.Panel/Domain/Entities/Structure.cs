@@ -11,6 +11,7 @@ public class Structure
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public string? Address { get; set; }
+    public bool? PortalLiveEnabled { get; set; }
     public bool IsActive { get; set; } = true;
 
     // ── Yapı Tipi ve Görsel ────────────────────────────────────────────────

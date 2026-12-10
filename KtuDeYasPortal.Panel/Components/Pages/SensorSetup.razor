@@ -5,7 +5,7 @@
 
 <PageTitle>Sensör Kurulum Durumu</PageTitle>
 
-<div class="dy-heading"><div><div class="dy-eyebrow">Baraj ve Sensör Yönetimi</div><h1>Bağlantı ve kurulum kontrolü</h1><p>Kaydı, cihaz bağlantısını ve örnek ölçümü ayrı ayrı kontrol edin.</p></div><a class="btn btn-outline-secondary" href="structures">Barajlara dön</a></div>
+<div class="dy-heading"><div><div class="dy-eyebrow">Yapı ve Sensör Yönetimi</div><h1>Bağlantı ve kurulum kontrolü</h1><p>Kaydı, cihaz bağlantısını ve örnek ölçümü ayrı ayrı kontrol edin.</p></div><a class="btn btn-outline-secondary" href="structures">Yapılara dön</a></div>
 <div class="dy-guide"><h2>Bir sensörün kaydedilmiş olması çalıştığı anlamına gelmez</h2><p>Önce bağlantıyı, ardından veri okumasını ve örnek ölçümü doğrulayın. Veri toplama baraj ekranından ayrıca başlatılır.</p></div>
 @if (_error is not null) { <div class="alert alert-warning" role="alert">@_error</div> }
 
@@ -97,7 +97,7 @@ else
                 </tr>
             }
             </tbody></table>
-            @if (!VisibleSensors.Any()) { <div class="dy-empty"><p>Bu barajda kayıtlı sensör yok. Barajlar ve saha kurulumu ekranından ekleyin.</p></div> }
+            @if (!VisibleSensors.Any()) { <div class="dy-empty"><p>Bu yapıda kayıtlı sensör yok. Yapılar ve saha kurulumu ekranından ekleyin.</p></div> }
         </div>
     }
 }

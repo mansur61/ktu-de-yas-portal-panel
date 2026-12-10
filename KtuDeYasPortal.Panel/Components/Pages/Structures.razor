@@ -363,7 +363,6 @@
                                 <option value="@p">@p</option>
                             }
                         </select>
-                        @if(RegionFor(_newProvince) is {} regionnew){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @(DeYas.Contracts.InstitutionText.Display(regionnew.Name))</div>@if(regionnew.Notes.Length>0){<div class="small text-muted">@(DeYas.Contracts.InstitutionText.Display(regionnew.Notes))</div>}}else if(!string.IsNullOrEmpty(_newProvince)){<div class="small text-warning">DE-YAS bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
 
                     </div>
                     <div class="col-md-4">
@@ -454,7 +453,7 @@
                     @if (string.IsNullOrWhiteSpace(_newProvince) || string.IsNullOrWhiteSpace(_newDistrict)) {
                         <small class="text-danger"><i class="bi bi-exclamation-circle me-1"></i>@(string.IsNullOrWhiteSpace(_newProvince) ? "İl seçimi zorunludur." : "İlçe seçimi zorunludur.")</small>
                     } else {
-                        <span class="dy-subtle">Kaydettikten sonra bu barajın kurulumuna listeden devam edebilirsiniz.</span>
+                        <span class="dy-subtle">Kaydettikten sonra bu yapının kurulumuna listeden devam edebilirsiniz.</span>
                     }
                     <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(_newProvince) || string.IsNullOrWhiteSpace(_newDistrict) || _isSaving)" @onclick="SaveBasicInfoAndContinueAsync">@(_isSaving ? StructureSavingLabel : _isEditingExistingStructure ? "Güncelle →" : "Kaydet ve sensör ekle →")</button>
                 </div>
@@ -586,7 +585,7 @@
                       </td>
                       <td class="text-nowrap">
                         <button class="btn btn-sm btn-outline-primary me-1" @onclick="() => PlaceWizardSensorAsync(sensor)">@(!string.IsNullOrWhiteSpace(_wizardModelUrl) ? IsGlbModelUrl(_wizardModelUrl) ? "GLB'de konumlandır" : "Modelde konumlandır" : "Görselde yerleştir")</button>
-                        <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveWizardSensor(wizIdx)" aria-label="@($"{sensor.EffectiveDisplayName} sensörünü barajdan kaldır")">Kaldır</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => RemoveWizardSensor(wizIdx)" aria-label="@($"{sensor.EffectiveDisplayName} sensörünü yapıdan kaldır")">Kaldır</button>
                       </td>
                     </tr>
                   }
@@ -704,7 +703,7 @@
                 {
                     <button class="btn btn-sm btn-outline-light" @onclick="() => EditSavedSourcesAsync(_editingStructure.Id)">Sensörleri ve kaynakları düzenle</button>
                     <button class="btn btn-sm btn-light" @onclick="() => AddSensorToExistingAsync(_editingStructure.Id)">Yeni sensör ekle</button>
-                    <button class="btn btn-sm btn-outline-light" @onclick="() => EditSavedSourcesAsync(_editingStructure.Id)" title="Barajı ve sensörlerini düzenle">
+                    <button class="btn btn-sm btn-outline-light" @onclick="() => EditSavedSourcesAsync(_editingStructure.Id)" title="Yapıyı ve sensörlerini düzenle">
                         <span class="bi bi-pencil me-1"></span>Düzenle
                     </button>
                     <button class="btn btn-sm btn-outline-danger" @onclick="() => ConfirmDelete(_editingStructure.Id)" title="Sil">
@@ -1063,7 +1062,7 @@
 
         <div class="sensor-add-popup-body">
             @if (_isWizardSensorMode) {
-                <div class="dy-guide"><h2 class="h5">@(_sensorSourceKind == "tcp" ? "TCP / Modbus sensörü ekle" : _registerSourceSensor ? "Sensörler nereden geliyor?" : "Sahada hangi bağlantılar kullanılacak?")</h2><p>@(_sensorSourceKind == "tcp" ? "Cihazın ağ adresini girin, bağlantıyı test edin; başarılıysa sensör kaydedilir ve bu baraja bağlanır." : _registerSourceSensor ? "TCP seçilirse cihaza bağlanılır, bağlantı başarılı olursa sensör hemen oluşturulur. UDP veya MQTT seçilirse yalnız bağlantı bilgisi kaydedilir; sensörler saha kurulumu sonrası otomatik bulunur." : "Burada yalnız bağlantı ayarlanır. Sensörler saha kurulup ilk veri geldiğinde bulunur; ardından konumlandırabilirsiniz.")</p></div>
+                <div class="dy-guide"><h2 class="h5">@(_sensorSourceKind == "tcp" ? "TCP / Modbus sensörü ekle" : _registerSourceSensor ? "Sensörler nereden geliyor?" : "Sahada hangi bağlantılar kullanılacak?")</h2><p>@(_sensorSourceKind == "tcp" ? "Cihazın ağ adresini girin, bağlantıyı test edin; başarılıysa sensör kaydedilir ve bu yapıya bağlanır." : _registerSourceSensor ? "TCP seçilirse cihaza bağlanılır, bağlantı başarılı olursa sensör hemen oluşturulur. UDP veya MQTT seçilirse yalnız bağlantı bilgisi kaydedilir; sensörler saha kurulumu sonrası otomatik bulunur." : "Burada yalnız bağlantı ayarlanır. Sensörler saha kurulup ilk veri geldiğinde bulunur; ardından konumlandırabilirsiniz.")</p></div>
                 @if (string.IsNullOrEmpty(_sensorSourceKind)) {
                     <fieldset class="mb-3"><legend class="h6">Bağlantı türü — birden fazla seçebilirsiniz</legend>
                     @foreach(var choice in SourceChoices) {
@@ -1108,7 +1107,7 @@
             {
                 <div class="alert alert-info border small mb-3 py-3">
                     <div class="fw-semibold mb-1">Cihazın bağlantısını kontrol edin, sonra sensörü kaydedin.</div>
-                    Test cihazdan veri alınıp alınamadığını gösterir. Kaydetmek, sensörü bu baraja bağlar; veri toplama ayrı başlatılır.
+                    Test cihazdan veri alınıp alınamadığını gösterir. Kaydetmek, sensörü bu yapıya bağlar; veri toplama ayrı başlatılır.
                 </div>
 
                 <div class="alert alert-light border small d-flex align-items-center gap-2 mb-3 py-2">
@@ -1299,7 +1298,6 @@
                         @foreach (var p in _provinces)
                         { <option value="@p">@p</option> }
                     </select>
-                        @if(RegionFor(_editProvince) is {} regionedit){<div class="mt-2 small text-primary"><i class="bi bi-diagram-3"></i> @(DeYas.Contracts.InstitutionText.Display(regionedit.Name))</div>@if(regionedit.Notes.Length>0){<div class="small text-muted">@(DeYas.Contracts.InstitutionText.Display(regionedit.Notes))</div>}}else if(!string.IsNullOrEmpty(_editProvince)){<div class="small text-warning">DE-YAS bölge eşleştirmesi alınamadı. Bölge kataloğunu kontrol edin.</div>}
 
                 </div>
                 <div class="col-md-4">
@@ -1988,14 +1986,11 @@
     };
 
     // ── Lifecycle ─────────────────────────────────────────────────────────────
-    private List<DeYas.Contracts.DsiRegionInfo> _dsiRegions=[];
-    private DeYas.Contracts.DsiRegionInfo? RegionFor(string province)=>_dsiRegions.FirstOrDefault(r=>r.Provinces.Contains(province,StringComparer.OrdinalIgnoreCase));
     protected override async Task OnInitializedAsync()
     {
         try { _manageAccess = await SetupAccess.GetAsync(BarajPermissions.Manage, PortalMenuPermissions.Structures); }
         catch { _manageAccess = new(false, []); }
 
-        try {_dsiRegions=await ImageClients.CreateClient("timeseries-api").GetFromJsonAsync<List<DeYas.Contracts.DsiRegionInfo>>("api/dsi-regions")??[];}catch{ /* Province entry remains usable; region unavailable is displayed explicitly. */ }
 
         await LoadStructuresAsync();
         try
@@ -2792,7 +2787,7 @@
                     StateHasChanged();
                     return;
                 }
-                _saveError = "Düzenlenen baraj kaydı bulunamadı. Listeden yeniden açın.";
+                _saveError = "Düzenlenen yapı kaydı bulunamadı. Listeden yeniden açın.";
                 return;
             }
 
@@ -2817,13 +2812,13 @@
             _setupName = created.Name;
             _setupStructureType = created.StructureType.ToString();
             _newEdgeConfigJson = ResolveStructurePlaceholders(EdgeConfigTemplate, created);
-            _simulationStatusMessage = "Baraj kaydedildi. Saha kurulumu adımına geçebilirsiniz.";
+            _simulationStatusMessage = "Yapı kaydedildi. Saha kurulumu adımına geçebilirsiniz.";
             OpenSetupStep();
             StateHasChanged();
         }
         catch (Exception ex)
         {
-            _saveError = $"Baraj kaydedilemedi. Bilgileriniz bu ekranda korunuyor. {ex.Message}";
+            _saveError = $"Yapı kaydedilemedi. Bilgileriniz bu ekranda korunuyor. {ex.Message}";
         }
         finally { _isSaving = false; }
     }
@@ -2849,7 +2844,7 @@
             _cameraSettings.ToJson(structureId: _createdStructureId);
             _cameraSettings.LinuxUsbDevices();
             var structure = await StructureUC.GetByIdAsync(_createdStructureId);
-            if (structure is null) { _saveError = "Baraj kaydı bulunamadı. Listeyi yenileyip yeniden deneyin."; return; }
+            if (structure is null) { _saveError = "Yapı kaydı bulunamadı. Listeyi yenileyip yeniden deneyin."; return; }
 
             _sourceTcp = HasTcpSensor;
             _sourceUdp = _friendlyUdpSources.Count > 0;
@@ -2885,8 +2880,8 @@
             foreach (var sensor in _newStructureSensors.Where(x => x.ImagePositionX.HasValue && x.ImagePositionY.HasValue))
                 await StructureUC.UpdateSensorImagePositionAsync(sensor.Id, sensor.ImagePositionX!.Value, sensor.ImagePositionY!.Value);
             _setupNotice = _isEditingExistingStructure
-                ? "Saha ayarları güncellendi. Barajlar listesinden Saha ZIP’ini indir ile güncel paketi alabilirsiniz."
-                : "Kurulum bilgileri kaydedildi. Barajlar listesinden Saha ZIP’ini indir ile paketi alabilirsiniz. Sahada veri toplama başlatılmadı.";
+                ? "Saha ayarları güncellendi. Yapılar listesinden Saha ZIP’ini indir ile güncel paketi alabilirsiniz."
+                : "Kurulum bilgileri kaydedildi. Yapılar listesinden Saha ZIP’ini indir ile paketi alabilirsiniz. Sahada veri toplama başlatılmadı.";
             _simulationStatusMessage = _isEditingExistingStructure
                 ? "Saha kurulum ayarları güncellendi."
                 : "Saha kurulum ayarları merkeze kaydedildi.";
@@ -2974,7 +2969,7 @@
         try { _cameraSettings.ToJson(structureId: _createdStructureId); _cameraSettings.LinuxUsbDevices(); }
         catch (Exception ex) { _saveError = ex.Message; return; }
         var structure = await StructureUC.GetByIdAsync(_createdStructureId);
-        if (structure is null) { _saveError = "Baraj kaydı bulunamadı. Listeyi yenileyin."; return; }
+        if (structure is null) { _saveError = "Yapı kaydı bulunamadı. Listeyi yenileyin."; return; }
 
         structure.Name = _setupName.Trim();
         structure.NodeRedUrl = BuildNodeRedPublicUrl();

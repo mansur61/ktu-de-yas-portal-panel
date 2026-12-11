@@ -4,6 +4,7 @@
 <StructureAdaptiveViewer ModelUrl="@ModelUrl"
                          ImageUrl="@ImageUrl"
                          DetailUrl="@DetailUrl"
+                         StructureType="@StructureType"
                          StructureName="@StructureName"
                          Sensors="@TwinSensors"
                          SelectedId="@SelectedId"
@@ -15,6 +16,7 @@
 @code {
     [Parameter] public IReadOnlyList<Sensor> Sensors { get; set; } = [];
     [Parameter] public string? DetailUrl { get; set; }
+    [Parameter] public string? StructureType { get; set; }
     [Parameter] public string StructureName { get; set; } = "Yapı";
     [Parameter] public string? ImageUrl { get; set; }
     [Parameter] public string? ModelUrl { get; set; }

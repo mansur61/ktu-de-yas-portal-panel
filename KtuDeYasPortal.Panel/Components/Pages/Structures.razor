@@ -472,8 +472,10 @@
                   {
                     <div class="alert alert-info">Modelde seçili sensörün konumuna tıklayın.</div>
                   }
-                  <StructureGlbViewer @key="@($"{_createdStructureId:D}|{_wizardModelUrl}")"
-                                      ModelUrl="@(PanelModelContent.BrowserUrl(_wizardModelUrl))"
+                  <StructureGlbViewer @key="@($"{_createdStructureId:D}|{_wizardModelUrl}|{_setupStructureType}|{_wizardControlsJson}")"
+                                      ControlsJson="@_wizardControlsJson"
+                    ModelUrl="@(PanelModelContent.BrowserUrl(_wizardModelUrl))"
+                                      StructureType="@(_setupStructureType)"
                                       StructureName="@_setupName"
                                       Sensors="@WizardModelSensors"
                                       SelectedId="@_wizardPlacingSensorId"
@@ -489,6 +491,7 @@
                 <details id="wizard-placement" class="dy-technical" open>
                   <summary>Model üzerinde sensör konumu seç</summary>
                   <DamModel3D Sensors="@_newStructureSensors"
+                              StructureType="@(_setupStructureType)"
                               StructureName="@_setupName"
                               ImageUrl="@_wizardImageUrl"
                               ModelUrl="@(PanelModelContent.BrowserUrl(_wizardModelUrl))"
@@ -731,9 +734,12 @@
                      IsGlbModelUrl(_editingStructure.ModelUrl) &&
                      !_detailCustomGlbFailed)
                 {
-                    <StructureGlbViewer @key="@($"{_editingStructure.Id:D}|{_editingStructure.ModelUrl}")"
-                                        ModelUrl="@(PanelModelContent.BrowserUrl(_editingStructure.ModelUrl))"
+                    <StructureGlbViewer @key="@($"{_editingStructure.Id:D}|{_editingStructure.ModelUrl}|{_editingStructure.StructureType.ToString()}|{_editingStructure.ModelControlsJson}")"
+                                        ControlsJson="@_editingStructure.ModelControlsJson"
+                    ModelUrl="@(PanelModelContent.BrowserUrl(_editingStructure.ModelUrl))"
+                                        StructureType="@(_editingStructure.StructureType.ToString())"
                                         StructureName="@_editingStructure.Name"
+                                        ShowSensorPanel="true"
                                         Sensors="@DetailModelSensors"
                                         SelectedId="@_detailSelectedSensorId"
                                         OnSelect="OnDetailTwinSensorSelected"
@@ -781,6 +787,7 @@
                                     ImagePositionX = ss.ImagePositionX, ImagePositionY = ss.ImagePositionY,
                                     Unit = ss.Unit, Topic = ss.Topic, Description = ss.Description
                                 }).ToList() ?? [])"
+                                StructureType="@(_editingStructure.StructureType.ToString())"
                                 StructureName="@_editingStructure.Name"
                                 ImageUrl="@_editingStructure.ImageUrl"
                                 ModelUrl="@(PanelModelContent.BrowserUrl(_editingStructure.ModelUrl))"
@@ -1816,7 +1823,7 @@
     private bool _wizardImageInitialized  = false;
     private bool _detailImageInitialized  = false;
     private bool _wizardCustomGlbFailed;
-    private string? _wizardModelUrl, _wizardImageUrl;
+    private string? _wizardControlsJson, _wizardModelUrl, _wizardImageUrl;
     private bool _detailCustomGlbFailed;
     private string? _detailGlbError;
 
@@ -1830,6 +1837,7 @@
         [StructureType.Dam]      = new("Baraj",    "🏔️", "/images/structures/dam.svg"),
         [StructureType.Tunnel]   = new("Tünel",    "🚇", "/images/structures/tunnel.svg"),
         [StructureType.Building] = new("Bina",     "🏢", "/images/structures/building.svg"),
+        [StructureType.HistoricMonument] = new("Tarihi Eser", "🏛️", "/images/structures/building.svg"),
         [StructureType.Other]    = new("Diğer",    "📍", "/images/structures/other.svg"),
     };
 
@@ -2611,7 +2619,7 @@
     private void InitializeSetupWizard(bool showWizard)
     {
         _wizardCustomGlbFailed = false;
-        _wizardModelUrl = _wizardImageUrl = null;
+        _wizardControlsJson = _wizardModelUrl = _wizardImageUrl = null;
         _sourceTcp = _sourceUdp = _sourceMqtt = false;
         _friendlyUdpSources = [];
         _resumedTcpSettings.Clear();

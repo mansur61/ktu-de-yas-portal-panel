@@ -65,8 +65,10 @@
                 <section class="model-section">
                     @if (IsGlbModelUrl(_structure.ModelUrl) && !_customGlbFailed)
                     {
-                        <StructureGlbViewer @key="@($"{Id:D}|{_structure.ModelUrl}")"
-                                            ModelUrl="@(PanelModelContent.BrowserUrl(_structure.ModelUrl))"
+                        <StructureGlbViewer @key="@($"{Id:D}|{_structure.ModelUrl}|{_structure.StructureType.ToString()}|{_structure.ModelControlsJson}")"
+                                            ControlsJson="@_structure.ModelControlsJson"
+                    ModelUrl="@(PanelModelContent.BrowserUrl(_structure.ModelUrl))"
+                                            StructureType="@(_structure.StructureType.ToString())"
                                             StructureName="@_structure.Name"
                                             Sensors="@TwinModelSensors"
                                             SelectedId="_selected?.Id"
@@ -80,6 +82,7 @@
                         <DamModel3D Sensors="ModelSensors"
                                     ModelUrl="@(PanelModelContent.BrowserUrl(_structure.ModelUrl))"
                                     ImageUrl="@PlanImageUrl"
+                                    StructureType="@(_structure.StructureType.ToString())"
                                     StructureName="@_structure.Name"
                                     SelectedId="_selected?.Id"
                                     OnSelect="SelectSensor"
@@ -93,6 +96,7 @@
                     {
                         <DamModel3D Sensors="ModelSensors"
                                     ImageUrl="@PlanImageUrl"
+                                    StructureType="@(_structure.StructureType.ToString())"
                                     StructureName="@_structure.Name"
                                     SelectedId="_selected?.Id"
                                     OnSelect="SelectSensor"
@@ -250,7 +254,7 @@
         : "/images/structures/" + (_structure?.StructureType.ToString().ToLowerInvariant() switch
         {
             "dam" => "dam.svg", "bridge" => "bridge.jpg", "tunnel" => "tunnel.svg",
-            "building" => "building.svg", _ => "other.svg"
+            "building" or "historicmonument" => "building.svg", _ => "other.svg"
         });
 
     private string _telemetrySearch = "", _telemetryType = "", _telemetryStatus = "";

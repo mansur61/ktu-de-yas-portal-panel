@@ -99,6 +99,7 @@ public partial class Structures
             InitializeSetupWizard(showWizard);
             _createdStructureId = structure.Id;
             _wizardModelUrl = structure.ModelUrl;
+            _wizardControlsJson = structure.ModelControlsJson;
             _wizardImageUrl = structure.ImageUrl;
             _isEditingExistingStructure = true;
             _newName = _setupName = structure.Name;

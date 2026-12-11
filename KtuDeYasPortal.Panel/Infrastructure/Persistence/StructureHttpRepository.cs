@@ -21,6 +21,7 @@ internal sealed class StructureTypeConverter : JsonConverter<StructureType>
             "dam"      or "baraj"  => StructureType.Dam,
             "bridge"   or "köprü" or "kopru" => StructureType.Bridge,
             "tunnel"   or "tünel" or "tunel" => StructureType.Tunnel,
+            "tarihi eser" => StructureType.HistoricMonument,
             "building" or "bina"             => StructureType.Building,
             _ => Enum.TryParse<StructureType>(value, ignoreCase: true, out var parsed)
                  ? parsed

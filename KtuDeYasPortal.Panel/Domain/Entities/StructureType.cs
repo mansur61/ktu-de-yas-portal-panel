@@ -6,5 +6,6 @@ public enum StructureType
     Dam,
     Tunnel,
     Building,
-    Other
+    Other,
+    HistoricMonument
 }

@@ -1,0 +1,65 @@
+@using System.Text.Json
+@inject PanelApiClients Clients
+@inject IJSRuntime JS
+
+<label class="form-label mt-3">Modelin HTML kontrolleri</label>
+<input type="file" aria-label="Modelin HTML kontrolleri" accept=".html,.htm" @ref="_input" @onchange="Preview" disabled="@_busy" class="form-control form-control-sm" />
+@if (_preview is { } preview)
+{
+    <p class="mt-2">Eklenecek kontroller: @string.Join(", ", preview.Added)</p>
+    @if (preview.Duplicate.Length > 0) { <p>Ortak veya yinelenen: @string.Join(", ", preview.Duplicate)</p> }
+    @if (preview.Skipped.Length > 0) { <p>Okunamayan: @string.Join(", ", preview.Skipped)</p> }
+    @if (preview.Added.Length > 0)
+    {
+        <StructureGlbViewer @key="preview" ModelUrl="@PanelModelContent.BrowserUrl(Structure.ModelUrl)"
+                            StructureType="@Structure.StructureType.ToString()" StructureName="@Structure.Name"
+                            ControlsJson="@preview.Json" ShowSensorPanel="false" />
+        <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="() => Save(preview.Json)">Bu yapıya kaydet</button>
+    }
+}
+@if (!string.IsNullOrWhiteSpace(Structure.ModelControlsJson))
+{
+    <button type="button" class="btn btn-outline-secondary" disabled="@_busy" @onclick='() => Save("[]")'>Kayıtlı kontrolleri kaldır</button>
+}
+@if (_message is not null) { <p role="status">@_message</p> }
+
+@code {
+    [Parameter, EditorRequired] public Structure Structure { get; set; } = default!;
+    private sealed record ImportResult(string Json, string[] Added, string[] Duplicate, string[] Skipped);
+    private ElementReference _input;
+    private ImportResult? _preview;
+    private string? _message;
+    private bool _busy;
+
+    private async Task Preview()
+    {
+        _busy = true;
+        _preview = null;
+        _message = null;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/DeYas.DigitalTwin/baraj/model-controls.js");
+            _preview = await module.InvokeAsync<ImportResult>("preview", _input, Structure.StructureType.ToString());
+        }
+        catch (JSException) { _message = "HTML okunamadı. En fazla 100 MB büyüklüğünde ve 64 kontrol içeren bir dosya seçin."; }
+        finally { _busy = false; }
+    }
+
+    private async Task Save(string json)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            using var data = JsonDocument.Parse(json);
+            using var response = await Clients.CreateClient("timeseries-api").PutAsJsonAsync(
+                $"api/image-assets/model-controls/{Structure.Id:D}", new { Structure.ModelUrl, controls = data.RootElement });
+            response.EnsureSuccessStatusCode();
+            Structure.ModelControlsJson = json == "[]" ? null : json;
+            _message = json == "[]" ? "Kontroller kaldırıldı." : "Kontroller yapı detayında kullanılmak üzere kaydedildi.";
+            _preview = null;
+        }
+        catch (HttpRequestException) { _message = "Kaydedilemedi. Seçili modeli ve bağlantıyı kontrol edin."; }
+        finally { _busy = false; }
+    }
+}

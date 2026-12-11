@@ -119,6 +119,10 @@
             }
             <label class="form-label small">GLB, GLTF, OBJ veya FBX yükle</label>
             <InputFile OnChange="UploadModel" accept=".glb,.gltf,.obj,.fbx" disabled="@_busy" class="form-control form-control-sm" />
+            @if (ModelStructure is { } selected && selected.ModelUrl?.Split('?')[0].EndsWith(".glb", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                <KtuDeYasPortal.Panel.Components.Shared.ModelControlImport @key="(selected.Id, selected.ModelUrl)" Structure="@selected" />
+            }
             <div class="mt-2 p-2 rounded" style="background:#f4f6f0;font-size:11px;color:#586d65">
                 <span class="bi bi-info-circle me-1"></span>GLB veya GLTF önerilir — tarayıcıda etkileşimli olarak görüntülenir.
             </div>
@@ -447,7 +451,7 @@
             using var response = await Clients.CreateClient("timeseries-api").PostAsync(endpoint, form);
             if (!response.IsSuccessStatusCode) { _error = (await response.Content.ReadFromJsonAsync<ErrorResult>())?.Error ?? "Yüklenemedi."; return; }
             var url = (await response.Content.ReadFromJsonAsync<ModelResult>())?.ModelUrl;
-            if (ModelStructure is { } selStr) selStr.ModelUrl = url;
+            if (ModelStructure is { } selStr) { selStr.ModelUrl = url; selStr.ModelControlsJson = null; }
             else _defaultModelUrl = url;
             _success = "3D model kaydedildi.";
         }

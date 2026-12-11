@@ -21,6 +21,7 @@ public class Structure
 
     /// <summary>Yapıya özgü 3D model URL'i (GLB/GLTF/OBJ/FBX).</summary>
     public string? ModelUrl { get; set; }
+    public string? ModelControlsJson { get; set; }
 
     /// <summary>
     /// Yapıya özgü Node-RED instance URL'i.

@@ -40,3 +40,10 @@
     .twin-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
     .twin-status { flex-wrap:wrap; }
 }
+
+.telemetry-table .stream-chart.has-data polyline { stroke: #138a57; }
+.telemetry-table .stream-chart.no-data polyline { stroke: #d04444; }
+.telemetry-table .flow-status { flex-direction: column; justify-content:center; gap: 2px; }
+.telemetry-table .flow-label { display: inline-block; font-size: 11px; font-weight: 650; padding: 3px 6px; border-radius: 5px; }
+.telemetry-table .flow-label.has-data { color: #096640; background: #e8f5ee; }
+.telemetry-table .flow-label.no-data { color: #a52727; background: #fcecec; }

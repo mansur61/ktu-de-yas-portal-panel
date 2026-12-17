@@ -14,7 +14,7 @@ public sealed record PanelAlertSnapshot(IReadOnlyList<MonitoredSensor> Sensors, 
     public IReadOnlyDictionary<Guid, string> Sites { get; init; } = new Dictionary<Guid, string>();
     // A received alert and an exceeded threshold may describe the same sensor.
     // Keep computed states out of the Redis notification history.
-    public List<SensorIssue> CurrentIssues(AlertState alerts, SensorDataState live, DateTime now)
+    public List<SensorIssue> CurrentIssues(AlertState alerts, SensorDataState live, DateTime now, bool thresholdsOnly = false)
     {
         var active = alerts.ActiveFieldAlerts.ToLookup(a => (a.DeviceId, a.LocationId));
         var issues = new List<SensorIssue>();
@@ -22,7 +22,7 @@ public sealed record PanelAlertSnapshot(IReadOnlyList<MonitoredSensor> Sensors, 
         {
             var (status, _) = PanelSensorHealth.Evaluate(sensor, siteId, reading,
                 live.GetLatestForStructure(sensor.DeviceId, siteId),
-                active[(sensor.DeviceId, sensor.LocationId)], Rules, now);
+                active[(sensor.DeviceId, sensor.LocationId)], Rules, now, thresholdsOnly);
             if (status is "critical" or "warning")
                 issues.Add(new(siteId, siteName, sensor, status));
         }

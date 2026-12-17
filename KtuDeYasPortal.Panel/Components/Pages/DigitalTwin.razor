@@ -56,7 +56,7 @@
             @{
                 var critical = _health.Values.Count(x => x.Status == "critical");
                 var warning = _health.Values.Count(x => x.Status == "warning");
-                var fresh = _sensors.Count(IsFresh);
+                var fresh = _sensors.Count(HasLiveData);
             }
             <div class="twin-stats">
                 <div>Kayıtlı sensör<strong>@_sensors.Count</strong></div>
@@ -192,6 +192,7 @@
                                 <tbody>
                                     @foreach (var sensor in TelemetrySensors.Skip(TelemetryPage * 10).Take(10))
                                     {
+                                        var hasData = HasLiveData(sensor);
                                         var waveform = Waveform(sensor);
                                         var trend = Streams(sensor).FirstOrDefault(x => x.Key.Metric is not ("ric_ok" or "sample_count" or "sampling_rate"));
                                         <tr class="telemetry-row @(sensor.Id == _selected?.Id ? "selected" : "")"
@@ -212,24 +213,27 @@
                                                 }
                                                 else if (waveform.Count > 1)
                                                 {
-                                                    <svg viewBox="0 0 280 70" preserveAspectRatio="none" class="stream-chart @(sensor.SensorType.ToString() is "Accelerometer" or "Vibration" ? "signal-gray" : "")" role="img" aria-label="@($"{sensor.EffectiveDisplayName} ölçüm grafiği")">
+                                                    <svg viewBox="0 0 280 70" preserveAspectRatio="none" class="stream-chart @(hasData ? "has-data" : "no-data")" role="img" aria-label="@($"{sensor.EffectiveDisplayName} ölçüm grafiği")">
                                                         <polyline points="@WaveformPoints(waveform)" />
                                                     </svg>
                                                 }
                                                 else if (trend.Value is { Count: > 1 })
                                                 {
-                                                    <svg viewBox="0 0 280 70" preserveAspectRatio="none" class="stream-chart @(sensor.SensorType.ToString() is "Accelerometer" or "Vibration" ? "signal-gray" : "")" role="img" aria-label="@($"{sensor.EffectiveDisplayName} ölçüm grafiği")">
+                                                    <svg viewBox="0 0 280 70" preserveAspectRatio="none" class="stream-chart @(hasData ? "has-data" : "no-data")" role="img" aria-label="@($"{sensor.EffectiveDisplayName} ölçüm grafiği")">
                                                         <polyline points="@Points(trend.Value)" />
                                                     </svg>
                                                 }
                                                 else
                                                 {
-                                                    <small>Grafik için ölçüm bekleniyor</small>
+                                                    <span class="flow-label @(hasData ? "has-data" : "no-data")">@(hasData ? "Veri alınıyor" : "Veri akışı kesildi")</span>
                                                 }
                                             </td>
-                                            <td class="health-text @SensorStatus(sensor)">
-                                                @(SensorStatus(sensor) == "no-data" ? "Güncel veri bekleniyor" : MonitoringHealth.Label(SensorStatus(sensor)))
-                                                <i class="bi bi-chevron-right"></i>
+                                            <td class="flow-status">
+                                                <span class="flow-label @(hasData ? "has-data" : "no-data")">@(hasData ? "Canlı" : "Bekleniyor")</span>
+                                                @if (SensorStatus(sensor) is "critical" or "warning")
+                                                {
+                                                    <span class="health-text @SensorStatus(sensor)">@MonitoringHealth.Label(SensorStatus(sensor))</span>
+                                                }
                                             </td>
                                         </tr>
                                     }
@@ -270,7 +274,20 @@
     private List<AlertRuleDto> _rules = [];
     private bool _rulesUnavailable;
     private DateTime? LastSeen(Sensor s) => _health.GetValueOrDefault(s.Id).Seen;
-    private bool HasLiveData(Sensor s) => IsFresh(s);
+    private readonly Dictionary<Guid, (DateTime Packet, DateTime? AdvancedAt)> _flow = [];
+    private bool HasLiveData(Sensor sensor)
+    {
+        var now = DateTime.UtcNow;
+        bool Recent(DateTime? time) => time is { } t && t.ToUniversalTime() >= now.AddMinutes(-2) && t.ToUniversalTime() <= now.AddSeconds(30);
+        return Recent(LastSeen(sensor)) || (_flow.TryGetValue(sensor.Id, out var flow) && Recent(flow.AdvancedAt))
+            || Streams(sensor).Any(stream => Recent(stream.Value[^1].Time));
+    }
+
+    private void ObserveLatest(Guid id, DateTime packet)
+    {
+        if (!_flow.TryGetValue(id, out var previous)) _flow[id] = (packet, null);
+        else if (packet > previous.Packet) _flow[id] = (packet, DateTime.UtcNow);
+    }
     private string SensorStatus(Sensor s) => _health.GetValueOrDefault(s.Id).Status ?? "no-data";
 
     private void UpdateHealth(Sensor sensor, SensorUpdatedEvent? live = null)
@@ -327,8 +344,8 @@
                && (_telemetryStatus switch
                {
                    "" => true,
-                   "live" => IsFresh(s),
-                   "waiting" => !IsFresh(s),
+                   "live" => HasLiveData(s),
+                   "waiting" => !HasLiveData(s),
                    _ => SensorStatus(s) == _telemetryStatus
                }))
         .OrderBy(s => s.Name).ThenBy(s => s.Id);
@@ -390,7 +407,6 @@
     private IEnumerable<KeyValuePair<(Guid SensorId, string Metric), List<Reading>>> Streams(Sensor s) =>
         _series.Where(x => x.Key.SensorId == s.Id && x.Value.Count > 0);
     private IReadOnlyList<double> Waveform(Sensor s) => _waveforms.TryGetValue(s.Id, out var w) ? w.Values : [];
-    private bool IsFresh(Sensor s) => LastSeen(s) is { } t && t.ToUniversalTime() >= DateTime.UtcNow.AddMinutes(-2) && t.ToUniversalTime() <= DateTime.UtcNow.AddSeconds(30);
 
     protected override void OnInitialized() { RealtimeState.OnSensorDataReceived += OnSensor; Alerts.OnFieldAlertReceived += OnAlert; }
     protected override async Task OnParametersSetAsync() => await LoadAsync();
@@ -398,7 +414,7 @@
     private async Task LoadAsync()
     {
         _loadCts?.Cancel(); _loadCts?.Dispose(); _loadCts = new(); var ct = _loadCts.Token;
-        _loading = true; _error = null; _customGlbFailed = false; _structure = null; _selected = null; _sensors = []; _latest.Clear(); _health.Clear(); _rules = []; _rulesUnavailable = false; _series.Clear(); _waveforms.Clear();
+        _loading = true; _error = null; _customGlbFailed = false; _structure = null; _selected = null; _sensors = []; _flow.Clear(); _latest.Clear(); _health.Clear(); _rules = []; _rulesUnavailable = false; _series.Clear(); _waveforms.Clear();
         try
         {
             var scope = await Access.GetAsync(BarajPermissions.Dashboard, PortalMenuPermissions.DigitalTwin, ct);
@@ -454,9 +470,10 @@
                 await InvokeAsync(() =>
                 {
                     if (token.IsCancellationRequested) return;
-                    foreach (var row in rows) Add(sensor, row.Timestamp, row.Metrics, row.Samples, row.SamplingRate);
+                    foreach (var row in rows.Where(r => r.DeviceId == sensor.DeviceId && r.LocationId == sensor.LocationId)) Add(sensor, row.Timestamp, row.Metrics, row.Samples, row.SamplingRate);
                     if (latest != null && latest.LocationId == sensor.LocationId)
                     {
+                        ObserveLatest(sensor.Id, latest.Timestamp);
                         _latest[sensor.Id] = latest;
                         Add(sensor, latest.Timestamp, latest.Metrics, latest.Samples, latest.SamplingRate);
                     }
@@ -536,7 +553,7 @@
         StateHasChanged();
     });
 
-    private sealed record MonitorRow(DateTime Timestamp, Dictionary<string, double> Metrics, List<double>? Samples, double? SamplingRate);
+    private sealed record MonitorRow(string DeviceId, string LocationId, DateTime Timestamp, Dictionary<string, double> Metrics, List<double>? Samples, double? SamplingRate);
     private async Task<List<MonitorRow>> ReadHistory(Sensor sensor, CancellationToken ct)
     {
         using var http = Clients.CreateClient("timeseries-api");

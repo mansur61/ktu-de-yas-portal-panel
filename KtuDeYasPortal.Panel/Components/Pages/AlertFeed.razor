@@ -8,11 +8,20 @@
 @inject ILogger<AlertFeed> Logger
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 
+@using System.Net.Http.Json
+@inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients Clients
+
+@{
+    var active = AlertState.ActiveFieldAlerts.Where(a => !_site.HasValue || a.StructureId == _site)
+        .OrderByDescending(a => a.Timestamp).ToList();
+    var issues = _issues.Where(i => !_site.HasValue || i.SiteId == _site).ToList();
+    var sent = _history?.Count(a => a.IsEscalated);
+}
 <PageTitle>Sahadan gelen alarmlar</PageTitle>
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
     <h3 class="mb-0"><span class="bi bi-broadcast-pin text-danger me-2"></span>Sahadan gelen alarmlar</h3>
-    <select class="form-select w-auto" aria-label="İzlenen yapı" @bind="_site">
+    <select class="form-select w-auto" aria-label="İzlenen yapı" @bind="_site" @bind:after="ChangeSiteAsync">
         <option value="">Tüm yapılar</option>
         @foreach (var site in _snapshot?.Sites.AsEnumerable() ?? [])
         {
@@ -20,86 +29,211 @@
         }
     </select>
 </div>
-<section class="card p-3 mb-4" aria-label="Güncel izleme durumu">
-    <h4 class="h5">Güncel izleme durumu</h4>
-    @if (_error)
+<section class="card p-3">
+    <div class="nav nav-tabs gap-1 mb-3" aria-label="Alarm görünümü" role="group">
+        @foreach (var tab in Enum.GetValues<FeedTab>())
+        {
+            var (label, count) = tab switch
+            {
+                FeedTab.Active => ("Aktif Alarmlar", active.Count.ToString()),
+                FeedTab.Threshold => ("Anlık Eşik İhlalleri", _snapshot is null || _error || _snapshot.Partial ? "—" : issues.Count.ToString()),
+                _ => ("Alarm Geçmişi", _history?.Count.ToString() ?? "—")
+            };
+            <button type="button" class="nav-link @(_tab == tab ? "active fw-bold" : "")"
+                    aria-pressed="@(_tab == tab ? "true" : "false")" @onclick="() => _tab = tab">
+                @label <span class="badge rounded-pill bg-secondary ms-1">@count</span>
+            </button>
+        }
+    </div>
+    <div class="alert alert-info py-2" role="note">
+        <span class="bi bi-info-circle me-1" aria-hidden="true"></span>
+        @switch (_tab)
+        {
+            case FeedTab.Active:
+                <span>Menü rozeti tüm yapılardaki aktif saha bildirimlerini sayar. Bu liste seçili yapıya göre daralır. Normale dönen alarmlar listeden çıkar.</span>
+                break;
+            case FeedTab.Threshold:
+                <span>Güncel ölçümü bir kuralın eşiğini aşan sensörler burada birer kez sayılır. Eşik ihlali tek başına menü rozetini veya iletilen alarm sayısını artırmaz.</span>
+                break;
+            default:
+                <span>Son 3 günde oluşturulan en yeni 500 alarm kaydı gösterilir. Portal ile karşılaştırmak için aynı yapı ve önem seviyesini seçip “Merkeze iletilenler” sayısına bakın. Portal erişim yetkileri sonucu sınırlayabilir.</span>
+                break;
+        }
+    </div>
+    @if (_tab == FeedTab.Active)
     {
-        <p role="alert" class="text-danger mb-0">Güncel durum alınamadı. Bağlantı yeniden deneniyor.</p>
+        @if (active.Count == 0)
+        {
+            <p class="text-muted mb-0">Aktif saha alarmı yok.</p>
+        }
+        <div class="list-group shadow-sm">
+            @foreach (var alert in active)
+            {
+                var severityClass = alert.Severity.ToLowerInvariant() switch
+                {
+                    "critical" => "border-danger",
+                    "warning" => "border-warning",
+                    _ => "border-info"
+                };
+                <div class="list-group-item border-start border-4 @severityClass">
+                    <div class="d-flex justify-content-between gap-3">
+                        <div>
+                            <span class="badge @(alert.Severity.Equals("critical", StringComparison.OrdinalIgnoreCase) ? "bg-danger" : "bg-warning text-dark")">@Level(alert.Severity)</span>
+                            <strong class="ms-2">@alert.Message</strong>
+                            <div class="small text-muted mt-1">
+                                Cihaz: <code>@alert.DeviceId</code> · Konum: @alert.LocationId
+                                @if (!string.IsNullOrWhiteSpace(alert.Metric))
+                                {
+                                    <span> · @alert.Metric: @alert.Value (eşik: @alert.Threshold)</span>
+                                }
+                            </div>
+                        </div>
+                        <small class="text-nowrap text-muted">@alert.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</small>
+                    </div>
+                </div>
+            }
+        </div>
     }
-    else if (_snapshot is null)
+    else if (_tab == FeedTab.Threshold)
     {
-        <p role="status">Ölçümler kontrol ediliyor…</p>
+        @if (_error)
+        {
+            <p role="alert" class="text-danger mb-0">Güncel durum alınamadı. Bağlantı yeniden deneniyor.</p>
+        }
+        else if (_snapshot is null)
+        {
+            <p role="status">Ölçümler kontrol ediliyor…</p>
+        }
+        else
+        {
+            @if (_snapshot.Partial)
+            {
+                <p role="alert" class="text-warning-emphasis">Bazı ölçümler veya kurallar alınamadı. Sonuçlar eksik olabilir.</p>
+            }
+            @if (!_snapshot.Partial || issues.Count > 0)
+            {
+                <div class="d-flex gap-3 mb-2" role="status">
+                    <strong class="text-danger">@issues.Count(i => i.Status == "critical") kritik sensör</strong>
+                    <strong class="text-warning-emphasis">@issues.Count(i => i.Status == "warning") uyarı</strong>
+                </div>
+            }
+            @foreach (var issue in issues)
+            {
+                <a class="d-flex align-items-center gap-2 flex-wrap border-top py-2 text-body text-decoration-none"
+                   href="@($"/digital-twin/{issue.SiteId}")">
+                    <span class="badge @(issue.Status == "critical" ? "bg-danger" : "bg-warning text-dark")">
+                        @(issue.Status == "critical" ? "Kritik" : "Uyarı")
+                    </span>
+                    <strong>@issue.SiteName</strong> · @issue.Sensor.EffectiveDisplayName
+                    <code>@issue.Sensor.DeviceId</code>
+                    <span class="ms-auto text-primary">Dijital İkiz →</span>
+                </a>
+            }
+        }
     }
     else
     {
-        var issues = _issues.Where(i => !_site.HasValue || i.SiteId == _site).ToList();
-        @if (_snapshot.Partial)
+        <div class="d-flex align-items-center flex-wrap gap-2 mb-3">
+            <select class="form-select w-auto" aria-label="Önem seviyesi" @bind="_level" @bind:after="ChangeFilterAsync">
+                <option value="">Tüm önem seviyeleri</option>
+                <option value="critical">Kritik</option>
+                <option value="warning">Uyarı</option>
+                <option value="info">Bilgi</option>
+            </select>
+            <button class="btn btn-outline-secondary" @onclick="ChangeFilterAsync">Yenile</button>
+            @if (_history != null)
+            {
+                <span class="ms-auto">Merkeze iletilecekler <strong>@(_history.Count - sent)</strong></span>
+                <span class="text-success">Merkeze iletilenler <strong>@sent</strong></span>
+            }
+        </div>
+        @if (_historyFailed)
         {
-            <p role="alert" class="text-warning-emphasis">Bazı ölçümler veya kurallar alınamadı. Sonuçlar eksik olabilir.</p>
+            <p class="text-danger" role="alert">Merkez alarm geçmişi alınamadı. Yeniden deneyin.</p>
         }
-        @if (!_snapshot.Partial || issues.Count > 0)
+        else if (_history is null)
         {
-            <div class="d-flex gap-3 mb-2" role="status">
-                <strong class="text-danger">@issues.Count(i => i.Status == "critical") kritik sensör</strong>
-                <strong class="text-warning-emphasis">@issues.Count(i => i.Status == "warning") uyarı</strong>
-            </div>
+            <p role="status">Alarm geçmişi yükleniyor…</p>
         }
-        @foreach (var issue in issues)
+        else if (_history.Count == 0)
         {
-            <a class="d-flex align-items-center gap-2 flex-wrap border-top py-2 text-body text-decoration-none"
-               href="@($"/digital-twin/{issue.SiteId}")">
-                <span class="badge @(issue.Status == "critical" ? "bg-danger" : "bg-warning text-dark")">
-                    @(issue.Status == "critical" ? "Kritik" : "Uyarı")
-                </span>
-                <strong>@issue.SiteName</strong> · @issue.Sensor.EffectiveDisplayName
-                <code>@issue.Sensor.DeviceId</code>
-                <span class="ms-auto text-primary">Dijital İkiz →</span>
-            </a>
+            <p class="text-muted">Son 3 günde bu filtrelere uygun kayıt yok.</p>
+        }
+        else
+        {
+            @foreach (var item in _history)
+            {
+                <div class="d-flex align-items-center flex-wrap gap-2 border-top py-2">
+                    <span class="badge @(item.Severity == "critical" ? "bg-danger" : "bg-secondary")">@Level(item.Severity)</span>
+                    @if (item.StructureId is Guid id && _snapshot?.Sites.TryGetValue(id, out var name) == true)
+                    {
+                        <strong>@name</strong>
+                    }
+                    <span>@item.Message</span> <code>@item.DeviceId</code>
+                    <small>@item.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</small>
+                    <span class="ms-auto">@(item.State switch { "Resolved" => "Normale döndü", "Closed" => "Kapatıldı", "Active" => "Aktif", _ => "" })</span>
+                    <span class="badge @(item.IsEscalated ? "bg-success" : "bg-secondary")">@(item.IsEscalated ? "İletildi" : "Bekliyor")</span>
+                </div>
+            }
         }
     }
 </section>
 
-<h4 class="h5">Saha bildirim geçmişi</h4>
-@{
-    var history = AlertState.FieldAlerts.Where(a => !_site.HasValue || a.StructureId == _site).ToList();
-}
-@if (history.Count == 0)
-{
-    <p class="text-muted">Bu kapsamda kayıtlı saha bildirimi yok. Güncel durum, ölçüm eşiklerini de içerir.</p>
-}
-else
-{
-    <div class="list-group shadow-sm">
-        @foreach (var alert in history)
-        {
-            var severityClass = alert.Severity.ToLowerInvariant() switch
-            {
-                "critical" => "border-danger",
-                "warning" => "border-warning",
-                _ => "border-info"
-            };
-            <div class="list-group-item border-start border-4 @severityClass">
-                <div class="d-flex justify-content-between gap-3">
-                    <div>
-                        <span class="badge @(alert.Severity.Equals("critical", StringComparison.OrdinalIgnoreCase) ? "bg-danger" : "bg-warning text-dark")">@alert.Severity</span>
-                        @if (!alert.IsActive) { <span class="badge bg-secondary">Çözüldü</span> }
-                        <strong class="ms-2">@alert.Message</strong>
-                        <div class="small text-muted mt-1">
-                            Cihaz: <code>@alert.DeviceId</code> · Konum: @alert.LocationId
-                            @if (!string.IsNullOrWhiteSpace(alert.Metric))
-                            {
-                                <span> · @alert.Metric: @alert.Value (eşik: @alert.Threshold)</span>
-                            }
-                        </div>
-                    </div>
-                    <small class="text-nowrap text-muted">@alert.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</small>
-                </div>
-            </div>
-        }
-    </div>
-}
-
 @code {
+    private enum FeedTab { Active, Threshold, History }
+    private FeedTab _tab;
+    private sealed record HistoryRow(Guid? StructureId, string DeviceId, string Severity, string Message,
+        DateTime CreatedAt, bool IsEscalated, string? State);
+    private List<HistoryRow>? _history;
+    private bool _historyFailed;
+    private string _level = "";
+    private int _request;
+    private static string Level(string severity) => severity.ToLowerInvariant() switch
+    {
+        "critical" => "Kritik", "warning" => "Uyarı", "info" => "Bilgi", _ => severity
+    };
+
+    private Task ChangeSiteAsync()
+    {
+        _level = "";
+        return ChangeFilterAsync();
+    }
+
+    private Task ChangeFilterAsync()
+    {
+        _history = null;
+        _historyFailed = false;
+        return LoadHistoryAsync(_stop.Token);
+    }
+
+    private async Task LoadHistoryAsync(CancellationToken token)
+    {
+        var request = ++_request;
+        var site = _site;
+        var level = _level;
+        var url = "api/alarms?days=3";
+        if (site.HasValue) url += $"&structureId={site}";
+        if (level.Length > 0) url += $"&severity={level}";
+        try
+        {
+            using var client = Clients.CreateClient("alert-config-api");
+            var rows = await client.GetFromJsonAsync<List<HistoryRow>>(url, token)
+                ?? throw new InvalidDataException("Alarm listesi eksik.");
+            if (request != _request || token.IsCancellationRequested) return;
+            _history = rows.Where(a => (!site.HasValue || a.StructureId == site) &&
+                (level.Length == 0 || level.Equals(a.Severity, StringComparison.OrdinalIgnoreCase))).ToList();
+            _historyFailed = false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (request != _request) return;
+            Logger.LogWarning(ex, "Merkez alarm geçmişi alınamadı.");
+            _history = null;
+            _historyFailed = true;
+        }
+    }
+
     private readonly CancellationTokenSource _stop = new();
     private PanelAlertSnapshot? _snapshot;
     private List<SensorIssue> _issues = [];
@@ -110,7 +244,7 @@ else
     {
         AlertState.OnFieldAlertReceived += HandleAlert;
         var token = _stop.Token;
-        await RefreshAsync(token);
+        await Task.WhenAll(RefreshAsync(token), LoadHistoryAsync(token));
         if (!token.IsCancellationRequested) _ = PollAsync(token);
     }
 
@@ -121,8 +255,8 @@ else
             var snapshot = await Reader.ReadAsync(token);
             token.ThrowIfCancellationRequested();
             _snapshot = snapshot;
-            if (_site.HasValue && !snapshot.Sites.ContainsKey(_site.Value)) _site = null;
-            _issues = snapshot.CurrentIssues(AlertState, Live, DateTime.UtcNow);
+
+            _issues = snapshot.CurrentIssues(AlertState, Live, DateTime.UtcNow, thresholdsOnly: true);
             _error = false;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -140,19 +274,14 @@ else
         {
             while (await timer.WaitForNextTickAsync(token))
             {
-                await RefreshAsync(token);
+                await Task.WhenAll(RefreshAsync(token), LoadHistoryAsync(token));
                 if (!token.IsCancellationRequested) StateHasChanged();
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    private void HandleAlert(FieldAlert alert) => _ = InvokeAsync(() =>
-    {
-        if (_stop.IsCancellationRequested) return;
-        if (_snapshot != null) _issues = _snapshot.CurrentIssues(AlertState, Live, DateTime.UtcNow);
-        StateHasChanged();
-    });
+    private void HandleAlert(FieldAlert alert) => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {

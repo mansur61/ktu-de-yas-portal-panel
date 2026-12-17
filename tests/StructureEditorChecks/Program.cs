@@ -100,9 +100,23 @@ var issue = snapshot.CurrentIssues(notifications, realtime, now).Single();
 Check(issue.SiteId == structureId && issue.Status == "critical", "Alarm feed counts the affected sensor in its own structure");
 Check(notifications.FieldAlertCount == 0, "Calculated thresholds do not create field notifications");
 notifications.UpsertFieldAlert(alarm);
+Check(notifications.FieldAlertCount == 1, "Badge counts an active notification");
+Check(snapshot.CurrentIssues(notifications, realtime, now.AddMinutes(3), thresholdsOnly: true).Count == 0,
+    "An active notification does not turn a stale reading into a threshold breach");
 Check(snapshot.CurrentIssues(notifications, realtime, now).Count == 1, "Alarm and threshold count the same sensor once");
 notifications.UpsertFieldAlert(alarm with { IsActive = false });
 Check(snapshot.CurrentIssues(notifications, realtime, now).Count == 1, "Resolving a notification does not clear a current threshold");
 Check(snapshot.CurrentIssues(notifications, realtime, now.AddMinutes(3)).Count == 0, "Expired threshold and resolved alert clear from current issues");
 
+Check(notifications.FieldAlertCount == 0, "Resolved notification leaves the badge");
+Check(snapshot.CurrentIssues(notifications, realtime, now, thresholdsOnly: true).Count == 1,
+    "Measurement remains independent of notification resolution");
+notifications.UpsertFieldAlert(alarm);
+var newer = alarm with { Timestamp = now.AddSeconds(1) };
+notifications.UpsertFieldAlert(newer);
+notifications.ResolveIfUnchanged(alarm);
+Check(notifications.FieldAlertCount == 1, "Late closure cannot hide a newer alert");
+notifications.ResolveIfUnchanged(newer);
+Check(notifications.FieldAlertCount == 0, "Confirmed closure removes an active badge entry");
+LiveFlowChecks.Run(Check);
 Console.WriteLine($"{checks} structure editor checks passed.");

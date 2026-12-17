@@ -10,13 +10,13 @@ public static class PanelSensorHealth
 {
     public static (string Status, DateTime? Seen) Evaluate(Sensor sensor, Guid siteId,
         SensorDataPoint? stored, SensorUpdatedEvent? live, IEnumerable<FieldAlert> alerts,
-        IEnumerable<AlertRuleDto> rules, DateTime now)
+        IEnumerable<AlertRuleDto> rules, DateTime now, bool thresholdsOnly = false)
     {
         if (live?.LocationId != sensor.LocationId || live?.StructureId is Guid id && id != siteId) live = null;
         if (stored?.LocationId != sensor.LocationId) stored = null;
         var seen = stored?.Timestamp;
         if (live != null && (seen == null || live.Timestamp > seen)) seen = live.Timestamp;
-        var severity = alerts.Where(a => a.IsActive && a.DeviceId == sensor.DeviceId && a.LocationId == sensor.LocationId
+        var severity = thresholdsOnly ? new List<string>() : alerts.Where(a => a.IsActive && a.DeviceId == sensor.DeviceId && a.LocationId == sensor.LocationId
             && (a.StructureId == null || a.StructureId == siteId)).Select(a => a.Severity).ToList();
         if (sensor.IsActive && sensor.IsEnabled)
         {
@@ -42,7 +42,7 @@ public static class PanelSensorHealth
                     severity.Add(rule.Severity);
             }
         }
-        var status = MonitoringHealth.Sensor(seen, live?.Status ?? (sensor.Status.ToString() is "Warning" or "Alarm" ? sensor.Status.ToString() : null), severity, now);
+        var status = MonitoringHealth.Sensor(seen, thresholdsOnly ? null : live?.Status ?? (sensor.Status.ToString() is "Warning" or "Alarm" ? sensor.Status.ToString() : null), severity, now);
         return (status == "healthy" && (!sensor.IsActive || !sensor.IsEnabled) ? "no-data" : status, seen);
     }
 }

@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using DeYas.Realtime;
 using KtuDeYasPortal.Panel.Application.Services;
@@ -15,12 +16,14 @@ public sealed class FieldAlertHistoryLoader : BackgroundService
     private const string FieldAlertHash = "deyas:field-alerts";
     private const string FieldAlertOrder = "deyas:field-alerts:order";
 
+    private readonly IHttpClientFactory _clients;
     private readonly RealtimeOptions _options;
     private readonly AlertState _state;
     private readonly ILogger<FieldAlertHistoryLoader> _logger;
 
-    public FieldAlertHistoryLoader(IOptions<RealtimeOptions> options, AlertState state, ILogger<FieldAlertHistoryLoader> logger)
+    public FieldAlertHistoryLoader(IHttpClientFactory clients, IOptions<RealtimeOptions> options, AlertState state, ILogger<FieldAlertHistoryLoader> logger)
     {
+        _clients = clients;
         _options = options.Value;
         _state = state;
         _logger = logger;
@@ -29,6 +32,38 @@ public sealed class FieldAlertHistoryLoader : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!_options.Enabled) return;
+        await RestoreAsync();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+        do
+        {
+            try
+            {
+                foreach (var batch in _state.ActiveFieldAlerts.Chunk(200))
+                {
+                    using var client = _clients.CreateClient("alert-config-api");
+                    using var response = await client.PostAsJsonAsync("api/alarms/closed-notifications",
+                        batch.Select(a => a.AlarmId).ToArray(), stoppingToken);
+                    response.EnsureSuccessStatusCode();
+                    var closed = await response.Content.ReadFromJsonAsync<ClosedNotification[]>(stoppingToken);
+                    if (closed is null) continue;
+                    var keys = closed.ToHashSet();
+                    foreach (var alert in batch)
+                        if (keys.Contains(new(alert.AlarmId, alert.DeviceId, alert.StructureId)))
+                            _state.ResolveIfUnchanged(alert);
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Saha alarm kapanışları doğrulanamadı. Aktif bildirimler korunuyor.");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private sealed record ClosedNotification(string AlarmId, string DeviceId, Guid? StructureId);
+
+    private async Task RestoreAsync()
+    {
 
         try
         {

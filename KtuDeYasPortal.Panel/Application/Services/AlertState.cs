@@ -49,6 +49,13 @@ public sealed class AlertState
         .Take(100)
         .ToList();
 
+    public void ResolveIfUnchanged(FieldAlert observed)
+    {
+        var resolved = observed with { IsActive = false };
+        if (observed.IsActive && _alerts.TryUpdate(observed.AlarmId, resolved, observed))
+            OnFieldAlertReceived?.Invoke(resolved);
+    }
+
     public void UpsertFieldAlert(FieldAlert alert, bool ruleTriggered = false)
     {
         if (!alert.IsActive && _alerts.TryGetValue(alert.AlarmId,out var previous)) alert=previous with {IsActive=false, Timestamp=alert.Timestamp};

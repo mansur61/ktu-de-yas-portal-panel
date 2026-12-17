@@ -109,6 +109,7 @@ builder.Services.AddSignalR(options =>
 // ── Realtime: SensorData state (singleton, Blazor components read from this) ──
 builder.Services.AddSingleton<SensorDataState>();
 builder.Services.AddSingleton<AlertState>();
+builder.Services.AddScoped<PanelAlertReader>();
 builder.Services.AddHostedService<FieldAlertHistoryLoader>();
 
 // ── Redis Pub/Sub subscriber — panel connects directly to Redis, no portal dep ─

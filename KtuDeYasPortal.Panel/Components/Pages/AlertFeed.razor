@@ -3,25 +3,74 @@
 @rendermode InteractiveServer
 @implements IDisposable
 @inject AlertState AlertState
+@inject PanelAlertReader Reader
+@inject SensorDataState Live
+@inject ILogger<AlertFeed> Logger
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
 
 <PageTitle>Sahadan gelen alarmlar</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-3">
-    <div>
-        <h3 class="mb-0"><span class="bi bi-broadcast-pin text-danger me-2"></span>Sahadan gelen alarmlar</h3>
-        <small class="text-muted">Saha kural değerlendirme servisi tarafından üretilen son bildirimler</small>
-    </div>
-    <span class="badge bg-danger fs-6">@AlertState.FieldAlertCount alert</span>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h3 class="mb-0"><span class="bi bi-broadcast-pin text-danger me-2"></span>Sahadan gelen alarmlar</h3>
+    <select class="form-select w-auto" aria-label="İzlenen yapı" @bind="_site">
+        <option value="">Tüm yapılar</option>
+        @foreach (var site in _snapshot?.Sites.AsEnumerable() ?? [])
+        {
+            <option value="@site.Key">@site.Value</option>
+        }
+    </select>
 </div>
+<section class="card p-3 mb-4" aria-label="Güncel izleme durumu">
+    <h4 class="h5">Güncel izleme durumu</h4>
+    @if (_error)
+    {
+        <p role="alert" class="text-danger mb-0">Güncel durum alınamadı. Bağlantı yeniden deneniyor.</p>
+    }
+    else if (_snapshot is null)
+    {
+        <p role="status">Ölçümler kontrol ediliyor…</p>
+    }
+    else
+    {
+        var issues = _issues.Where(i => !_site.HasValue || i.SiteId == _site).ToList();
+        @if (_snapshot.Partial)
+        {
+            <p role="alert" class="text-warning-emphasis">Bazı ölçümler veya kurallar alınamadı. Sonuçlar eksik olabilir.</p>
+        }
+        @if (!_snapshot.Partial || issues.Count > 0)
+        {
+            <div class="d-flex gap-3 mb-2" role="status">
+                <strong class="text-danger">@issues.Count(i => i.Status == "critical") kritik sensör</strong>
+                <strong class="text-warning-emphasis">@issues.Count(i => i.Status == "warning") uyarı</strong>
+            </div>
+        }
+        @foreach (var issue in issues)
+        {
+            <a class="d-flex align-items-center gap-2 flex-wrap border-top py-2 text-body text-decoration-none"
+               href="@($"/digital-twin/{issue.SiteId}")">
+                <span class="badge @(issue.Status == "critical" ? "bg-danger" : "bg-warning text-dark")">
+                    @(issue.Status == "critical" ? "Kritik" : "Uyarı")
+                </span>
+                <strong>@issue.SiteName</strong> · @issue.Sensor.EffectiveDisplayName
+                <code>@issue.Sensor.DeviceId</code>
+                <span class="ms-auto text-primary">Dijital İkiz →</span>
+            </a>
+        }
+    }
+</section>
 
-@if (AlertState.FieldAlerts.Count == 0)
+<h4 class="h5">Saha bildirim geçmişi</h4>
+@{
+    var history = AlertState.FieldAlerts.Where(a => !_site.HasValue || a.StructureId == _site).ToList();
+}
+@if (history.Count == 0)
 {
-    <div class="alert alert-info">Henüz saha alerti alınmadı.</div>
+    <p class="text-muted">Bu kapsamda kayıtlı saha bildirimi yok. Güncel durum, ölçüm eşiklerini de içerir.</p>
 }
 else
 {
     <div class="list-group shadow-sm">
-        @foreach (var alert in AlertState.FieldAlerts)
+        @foreach (var alert in history)
         {
             var severityClass = alert.Severity.ToLowerInvariant() switch
             {
@@ -33,6 +82,7 @@ else
                 <div class="d-flex justify-content-between gap-3">
                     <div>
                         <span class="badge @(alert.Severity.Equals("critical", StringComparison.OrdinalIgnoreCase) ? "bg-danger" : "bg-warning text-dark")">@alert.Severity</span>
+                        @if (!alert.IsActive) { <span class="badge bg-secondary">Çözüldü</span> }
                         <strong class="ms-2">@alert.Message</strong>
                         <div class="small text-muted mt-1">
                             Cihaz: <code>@alert.DeviceId</code> · Konum: @alert.LocationId
@@ -50,9 +100,64 @@ else
 }
 
 @code {
-    protected override void OnInitialized() => AlertState.OnFieldAlertReceived += HandleAlert;
+    private readonly CancellationTokenSource _stop = new();
+    private PanelAlertSnapshot? _snapshot;
+    private List<SensorIssue> _issues = [];
+    private Guid? _site;
+    private bool _error;
 
-    private void HandleAlert(FieldAlert alert) => _ = InvokeAsync(StateHasChanged);
+    protected override async Task OnInitializedAsync()
+    {
+        AlertState.OnFieldAlertReceived += HandleAlert;
+        var token = _stop.Token;
+        await RefreshAsync(token);
+        if (!token.IsCancellationRequested) _ = PollAsync(token);
+    }
 
-    public void Dispose() => AlertState.OnFieldAlertReceived -= HandleAlert;
+    private async Task RefreshAsync(CancellationToken token)
+    {
+        try
+        {
+            var snapshot = await Reader.ReadAsync(token);
+            token.ThrowIfCancellationRequested();
+            _snapshot = snapshot;
+            if (_site.HasValue && !snapshot.Sites.ContainsKey(_site.Value)) _site = null;
+            _issues = snapshot.CurrentIssues(AlertState, Live, DateTime.UtcNow);
+            _error = false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Güncel sensör durumları alınamadı.");
+            _error = true;
+        }
+    }
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                await RefreshAsync(token);
+                if (!token.IsCancellationRequested) StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private void HandleAlert(FieldAlert alert) => _ = InvokeAsync(() =>
+    {
+        if (_stop.IsCancellationRequested) return;
+        if (_snapshot != null) _issues = _snapshot.CurrentIssues(AlertState, Live, DateTime.UtcNow);
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        AlertState.OnFieldAlertReceived -= HandleAlert;
+        _stop.Cancel();
+        _stop.Dispose();
+    }
 }

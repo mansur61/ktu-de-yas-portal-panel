@@ -87,4 +87,22 @@ Check(Evaluate(null, alarm) == "critical", "Active field alarm takes precedence"
 Check(Evaluate(null, alarm with { StructureId = Guid.NewGuid() }) == "no-data", "Foreign field alarm is ignored");
 Check(Evaluate(null, alarm with { IsActive = false }) == "no-data", "Resolved alarm is ignored");
 
+// A critical measurement must appear before any field notification arrives.
+rule.StructureId = structureId;
+var notifications = new AlertState();
+var realtime = new SensorDataState();
+var otherSite = Guid.NewGuid();
+var snapshot = new PanelAlertSnapshot([
+    new(structureId, "Setam", probe, reading),
+    new(otherSite, "Other", probe, reading)
+], [rule], false);
+var issue = snapshot.CurrentIssues(notifications, realtime, now).Single();
+Check(issue.SiteId == structureId && issue.Status == "critical", "Alarm feed counts the affected sensor in its own structure");
+Check(notifications.FieldAlertCount == 0, "Calculated thresholds do not create field notifications");
+notifications.UpsertFieldAlert(alarm);
+Check(snapshot.CurrentIssues(notifications, realtime, now).Count == 1, "Alarm and threshold count the same sensor once");
+notifications.UpsertFieldAlert(alarm with { IsActive = false });
+Check(snapshot.CurrentIssues(notifications, realtime, now).Count == 1, "Resolving a notification does not clear a current threshold");
+Check(snapshot.CurrentIssues(notifications, realtime, now.AddMinutes(3)).Count == 0, "Expired threshold and resolved alert clear from current issues");
+
 Console.WriteLine($"{checks} structure editor checks passed.");

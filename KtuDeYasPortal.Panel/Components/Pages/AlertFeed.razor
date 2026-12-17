@@ -15,7 +15,6 @@
     var active = AlertState.ActiveFieldAlerts.Where(a => !_site.HasValue || a.StructureId == _site)
         .OrderByDescending(a => a.Timestamp).ToList();
     var issues = _issues.Where(i => !_site.HasValue || i.SiteId == _site).ToList();
-    var sent = _history?.Count(a => a.IsEscalated);
 }
 <PageTitle>Sahadan gelen alarmlar</PageTitle>
 
@@ -56,7 +55,11 @@
                 <span>Güncel ölçümü bir kuralın eşiğini aşan sensörler burada birer kez sayılır. Eşik ihlali tek başına menü rozetini veya iletilen alarm sayısını artırmaz.</span>
                 break;
             default:
-                <span>Son 3 günde oluşturulan en yeni 500 alarm kaydı gösterilir. Portal ile karşılaştırmak için aynı yapı ve önem seviyesini seçip “Merkeze iletilenler” sayısına bakın. Portal erişim yetkileri sonucu sınırlayabilir.</span>
+                <span>Son 3 günde kaydedilen alarmlar ve iletim durumları gösterilir. Normale dönen alarmlar geçmişte kalır.</span>
+                @if (_history?.Count == 500)
+                {
+                    <div>En yeni 500 kayıt gösteriliyor. Daha eski kayıtlar için yapı veya önem seviyesini seçin.</div>
+                }
                 break;
         }
     </div>
@@ -141,11 +144,6 @@
                 <option value="info">Bilgi</option>
             </select>
             <button class="btn btn-outline-secondary" @onclick="ChangeFilterAsync">Yenile</button>
-            @if (_history != null)
-            {
-                <span class="ms-auto">Merkeze iletilecekler <strong>@(_history.Count - sent)</strong></span>
-                <span class="text-success">Merkeze iletilenler <strong>@sent</strong></span>
-            }
         </div>
         @if (_historyFailed)
         {

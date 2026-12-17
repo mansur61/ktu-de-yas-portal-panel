@@ -74,7 +74,9 @@ public sealed class PanelRealtimeForwarder : IRealtimeMessageHandler
             Metric: payload.TryGetString("metric") ?? root.TryGetString("metric"),
             Value: payload.TryGetNumber("value"),
             Threshold: payload.TryGetNumber("threshold"),
-            IsActive: !resolved && (!payload.TryGetPropertyIgnoreCase("isActive",out var active) || active.ValueKind == JsonValueKind.True));
+            IsActive: !resolved && (!payload.TryGetPropertyIgnoreCase("isActive",out var active) || active.ValueKind == JsonValueKind.True),
+            StructureId: payload.TryGetGuid("structureId") ?? root.TryGetGuid("structureId")
+                ?? payload.TryGetGuid("structure_id") ?? root.TryGetGuid("structure_id"));
 
         _alertState.UpsertFieldAlert(alert, ruleTriggered: payload.TryGetString("source") == "alert-evaluator");
         _logger.LogInformation("[panel-forwarder] Field alert received alarm={AlarmId} device={DeviceId}", alarmId, deviceId);

@@ -27,7 +27,7 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
 
     public async Task<IReadOnlyDictionary<string, string>> ResolveLatestAsync(bool includeSharedServices = true, CancellationToken cancellationToken = default)
     {
-        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not ("FIELD_HEALTH_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE"));
+        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not ("TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE"));
         var resolutions = await Task.WhenAll(repositories.Select(async image =>
             (EnvironmentKey: image.Key, Image: await ResolveImageAsync(image.Value, cancellationToken))));
 

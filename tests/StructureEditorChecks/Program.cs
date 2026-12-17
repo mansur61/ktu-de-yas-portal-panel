@@ -1,3 +1,5 @@
+using KtuDeYasPortal.Panel.Application.Services;
+using KtuDeYasPortal.Panel.Domain.Interfaces;
 using System.Reflection;
 using DeYas.DigitalTwin;
 using KtuDeYasPortal.Panel.Components.Pages;
@@ -69,5 +71,20 @@ Check(pageType.GetField("_deletingId", Flags)!.GetValue(page) is null, "Unauthor
 
 SetField("_manageAccess", new PanelAccessSnapshot(false, [structureId]));
 Check((bool)pageType.GetProperty("CanManageSelectedStructure", Flags)!.GetValue(page)!, "Structure management access enables editor actions");
+
+var now = DateTime.UtcNow;
+var probe = new Sensor { DeviceId = "acc-1", LocationId = "site" };
+var rule = new AlertRuleDto { DeviceId = "*", StructureId = structureId, Metric = "samples", Threshold = .7, Severity = "critical" };
+var reading = new SensorDataPoint(probe.DeviceId, probe.LocationId, now, new(), [0.9, .. Enumerable.Repeat(0d, 300)]);
+string Evaluate(SensorDataPoint? point, params FieldAlert[] alarms) =>
+    PanelSensorHealth.Evaluate(probe, structureId, point, null, alarms, [rule], now).Status;
+Check(Evaluate(reading) == "critical", "The raw waveform exceeds the threshold outside the displayed tail");
+Check(Evaluate(reading with { Timestamp = now.AddMinutes(-3) }) == "no-data", "Stale waveform cannot trigger a threshold");
+rule.StructureId = Guid.NewGuid();
+Check(Evaluate(reading) == "healthy", "Rule from another structure is ignored");
+var alarm = new FieldAlert("alarm", probe.DeviceId, probe.LocationId, "critical", "alarm", now, null, null, null, StructureId: structureId);
+Check(Evaluate(null, alarm) == "critical", "Active field alarm takes precedence");
+Check(Evaluate(null, alarm with { StructureId = Guid.NewGuid() }) == "no-data", "Foreign field alarm is ignored");
+Check(Evaluate(null, alarm with { IsActive = false }) == "no-data", "Resolved alarm is ignored");
 
 Console.WriteLine($"{checks} structure editor checks passed.");

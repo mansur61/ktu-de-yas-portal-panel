@@ -233,32 +233,14 @@
                     var (site,sensor) = entry;
                     if (!inventory.TryGetValue(sensor.SensorId,out var config)) return;
                     var live = Live.GetLatestForStructure(sensor.DeviceId,site.Id);
-                    if (live?.LocationId != config.LocationId) live = null;
-                    DateTime? last = live?.Timestamp;
-                    var metrics = live?.AllMetrics;
-                    if (config.SensorType != SensorType.Camera && (last is null || last < DateTime.UtcNow.AddMinutes(-2)))
+                    SensorDataPoint? stored = null;
+                    if (config.SensorType != SensorType.Camera)
                     {
-                        try
-                        {
-                            var stored = await Measurements.GetLatestAsync(sensor.DeviceId,site.Id,ct);
-                            if (stored?.LocationId == config.LocationId && (last is null || stored.Timestamp > last))
-                            {
-                                last = stored.Timestamp;
-                                metrics = stored.Metrics;
-                            }
-                        }
+                        try { stored = await Measurements.GetLatestAsync(sensor.DeviceId,site.Id,ct); }
                         catch (HttpRequestException ex) { Logger.LogDebug(ex,"Son ölçüm alınamadı: {SensorId}",sensor.SensorId); }
                     }
-                    var severities = alarms[(sensor.DeviceId,config.LocationId)].Select(a=>a.Severity).ToList();
-                    if (last.HasValue && metrics is not null)
-                        severities.AddRange(rules.Where(rule => rule.IsActive && (rule.DeviceId == "*" || rule.DeviceId == sensor.DeviceId)
-                            && rule.DataSource is "timeseries" or "*"
-                            && MonitoringHealth.WithinWindow(last.Value,rule.StartTime,rule.EndTime,rule.TimeZoneId)
-                            && metrics.TryGetValue(rule.Metric,out var value)
-                            && MonitoringHealth.ThresholdMatches(value,rule.Operator,rule.Threshold,rule.ThresholdLower,rule.ThresholdUpper))
-                            .Select(rule=>rule.Severity));
-                    var status = MonitoringHealth.Sensor(last,live?.Status,severities,DateTime.UtcNow);
-                    states[(site.Id,sensor.SensorId)] = status == "healthy" && (!config.IsActive || !config.IsEnabled) ? "no-data" : status;
+                    states[(site.Id,sensor.SensorId)] = PanelSensorHealth.Evaluate(config, site.Id, stored, live,
+                        alarms[(sensor.DeviceId,config.LocationId)], rules, DateTime.UtcNow).Status;
                 });
             _structures = structures;
             _health = structures.ToDictionary(site => site.Id, site => MonitoringHealth.Aggregate(

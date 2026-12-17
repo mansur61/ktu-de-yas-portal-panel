@@ -4,7 +4,8 @@ public record SensorDataPoint(
     string DeviceId,
     string LocationId,
     DateTime Timestamp,
-    Dictionary<string, double> Metrics);
+    Dictionary<string, double> Metrics,
+    List<double>? Samples = null, double? SamplingRate = null);
 
 public interface ITimeseriesRepository
 {

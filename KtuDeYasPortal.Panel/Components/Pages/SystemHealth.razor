@@ -4,12 +4,10 @@
 @attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
 @rendermode InteractiveServer
 @inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients Clients
-@inject StructureUseCases Structures
 @inject ILogger<SystemHealth> Logger
 @implements IDisposable
 <PageTitle>Sistem Durumu</PageTitle>
 <div class="pagehead"><h1>Sistem Durumu</h1></div>
-@if (message is not null) { <p role="alert">@message</p> }
 @if (error) { <p role="alert">Bilgisayarların durumu alınamadı. Bağlantı yeniden deneniyor.</p> }
 @if (hosts is null) { if (!error) { <p>Durum yükleniyor…</p> } }
 else if (hosts.Count == 0) { <p>Henüz bildirim gönderen bilgisayar yok.</p> }
@@ -45,36 +43,12 @@ else {
                     <time datetime="@seen.ToUniversalTime().ToString("O")">@seen.ToUniversalTime().AddHours(3).ToString("dd.MM.yyyy HH:mm:ss") TSİ</time>
                 </footer>
             }
-        @if (canEditLinks && structures is not null) {
-        <details class="mb-2"><summary>Bağlı yapıları düzenle</summary>
-            @foreach (var s in structures) {
-                <label class="d-block"><input type="checkbox" disabled="@saving" checked="@(host.StructureIds?.Contains(s.Id) == true)"
-                    @onchange="e => SetLink(host.Id, s.Id, e.Value is true)" /> @s.Name</label>
-            }
-        </details>
-        }
         </article>
     }</div>
 }
 @code {
     List<HostStatus>? hosts;
-    bool error, saving;
-    string? message;
-    List<Structure>? structures;
-    bool canEditLinks;
-    async Task SetLink(Guid host, Guid structure, bool enabled) {
-        if (saving) return;
-        saving = true;
-        message = null;
-        try {
-            var api = Clients.CreateClient("timeseries-api");
-            var url = $"api/field-health/{host}/structures/{structure}";
-            using var response = enabled ? await api.PutAsync(url, null, stop.Token) : await api.DeleteAsync(url, stop.Token);
-            response.EnsureSuccessStatusCode();
-        } catch (HttpRequestException) { message = "Yapı bağlantısı kaydedilemedi."; }
-        finally { saving = false; }
-        await Load();
-    }
+    bool error;
     readonly CancellationTokenSource stop=new();
     static int Used(long total,long free)=> total==0 ? 0 : (int)Math.Floor(100.0*(total-free)/total);
     static string Usage(long total,long free)=> $"{(total-free)/1073741824d:N1} / {total/1073741824d:N1} GiB";
@@ -86,9 +60,9 @@ else {
         try {
             using var api = Clients.CreateClient("timeseries-api");
             using var response = await api.GetAsync("api/field-health/fleet", ct);
-            canEditLinks = response.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed);
+            var hasFleetEndpoint = response.StatusCode is not (System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed);
             List<HostStatus>? result;
-            if (canEditLinks) {
+            if (hasFleetEndpoint) {
                 response.EnsureSuccessStatusCode();
                 result = await response.Content.ReadFromJsonAsync<List<HostStatus>>(ct);
             } else {
@@ -100,12 +74,6 @@ else {
             Logger.LogWarning(ex, "Bilgisayarların durum listesi alınamadı.");
             error = true;
             return;
-        }
-        if (canEditLinks && structures is null) {
-            try { structures = await Structures.GetAllAsync(ct); }
-            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested) {
-                Logger.LogWarning(ex, "Bilgisayar bağlantıları için yapılar alınamadı.");
-            }
         }
     }
     async Task Poll(CancellationToken ct) {

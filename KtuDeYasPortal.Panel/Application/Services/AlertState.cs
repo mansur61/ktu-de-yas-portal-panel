@@ -12,7 +12,8 @@ public sealed record FieldAlert(
     string? Metric,
     double? Value,
     double? Threshold,
-    bool IsActive = true);
+    bool IsActive = true,
+    Guid? StructureId = null);
 
 /// <summary>Portal kullanıcılarının "Merkeze İlet" ile gönderdiği escalation DTO.</summary>
 public sealed record PortalEscalation(

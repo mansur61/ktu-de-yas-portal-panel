@@ -6,3 +6,37 @@
 .twin-site-picker{display:flex;gap:12px;align-items:center;margin-bottom:16px}.twin-site-picker select{padding:8px;border:1px solid #dce5ed;border-radius:8px;max-width:75%}
 .panel-twin-screen{padding:24px;background:#eef4f6;color:#233e49;min-height:calc(100vh - 64px)}.health-text.healthy{color:#16836b}.health-text.warning{color:#aa7100}.health-text.critical,.health-text.no-data{color:#cf4054}@media(max-width:600px){.panel-twin-screen{padding:12px}}
 .stream-chart.signal-gray{background:linear-gradient(#f1f2f3,#fff)}.stream-chart.signal-gray polyline{stroke:#9ca3af}
+
+.twin-stats {
+    display: grid;
+    grid-template-columns: repeat(4,minmax(0,1fr));
+    gap: 12px;
+}
+.twin-stats > div, .twin-status {
+    background: white;
+    border: 1px solid #dbe5e9;
+    border-radius: 12px;
+    padding: 14px 18px;
+    font-size: .88rem;
+    color: #435f69;
+}
+.twin-stats strong, .twin-status strong {
+    display: block;
+    font-size: 1.25rem;
+}
+.twin-status {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin: 12px 0;
+}
+.twin-status small { letter-spacing: .1em; font-weight: 700; }
+.twin-status.critical { color: #922137; background: #fff5f6; border-color: #efb8c1; }
+.twin-status.warning { color: #814b0a; background: #fff8e8; border-color: #ebcb86; }
+.saha-category-tabs button.selected { background: #146052; border-color: #146052; }
+.panel-twin-screen .monitor-heading > div { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+@media (max-width:767px) {
+    .twin-stats { grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .twin-status { flex-wrap:wrap; }
+}

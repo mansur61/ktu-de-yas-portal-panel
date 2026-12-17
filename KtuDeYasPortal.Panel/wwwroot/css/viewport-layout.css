@@ -45,7 +45,7 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
  #main-content .monitor-workbench{flex:1;min-height:220px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
  #main-content .structure-overview .monitor-workbench{grid-template-columns:1fr}
  #main-content .model-section{min-height:0;display:flex;flex-direction:column}
- #main-content .panel-twin-screen .twin-page{height:calc(100dvh - 155px)}
+ #main-content .panel-twin-screen .twin-page{height:auto}
  #main-content .telemetry-list{overflow:hidden}
  #main-content .telemetry-table{height:100%;display:flex;flex-direction:column}
  #main-content .telemetry-table thead{display:block;flex:none}
@@ -254,3 +254,20 @@ body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;ba
 .page>main>article#main-content .structure-detail-panel .structure-image-full{height:100%;min-height:0;max-height:none;object-fit:contain}
 .structure-detail-panel>.structure-image-click-hint{transform:none;left:auto;bottom:auto;align-self:center;max-width:100%;white-space:normal;background:transparent;color:#526675;backdrop-filter:none}
 .structure-detail-panel .structure-image-wrapper>.structure-image-click-hint{display:none}
+
+#main-content .panel-twin-screen .model-section .dam-scene {
+    height: clamp(540px, 72dvh, 960px);
+    min-height: clamp(540px, 72dvh, 960px);
+}
+#main-content .panel-twin-screen .telemetry-list { overflow: auto; }
+#main-content .panel-twin-screen .telemetry-table { min-width: 360px; }
+#main-content .panel-twin-screen .telemetry-filters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#main-content .panel-twin-screen .telemetry-filters input { grid-column: 1 / -1; }
+@media (min-width:768px) {
+    #main-content .panel-twin-screen .monitor-workbench {
+        grid-template-columns: minmax(0,2fr) minmax(0,1fr);
+        flex: none;
+    }
+    #main-content .panel-twin-screen .live-section { max-height: clamp(540px, 72dvh, 960px); }
+    #main-content .panel-twin-screen .telemetry-table tbody { grid-template-rows: repeat(10,minmax(50px,1fr)); }
+}

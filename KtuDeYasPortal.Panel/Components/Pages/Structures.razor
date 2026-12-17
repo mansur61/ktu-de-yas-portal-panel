@@ -3000,6 +3000,7 @@
         using (var archive = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, true))
         {
             AddDeploymentTemplateEntry(archive, "docker-compose.structure.yml");
+            AddDeploymentTemplateEntry(archive, "link_structure.py");
             if (!_samePcDeployment)
                 AddDeploymentTemplateEntry(archive, "docker-compose.shared-services.yml");
             AddDeploymentTemplateEntry(archive, "DOCKERLI_SAHA_KURULUMU.md");

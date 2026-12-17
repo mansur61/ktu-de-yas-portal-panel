@@ -8,6 +8,9 @@
 @inject PanelAccess Access
 @inject PanelApiClients Clients
 @inject SensorDataState RealtimeState
+@inject AlertState Alerts
+@inject AlertRuleHttpRepository Rules
+@inject ITimeseriesRepository Measurements
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ILogger<DigitalTwin> Logger
@@ -50,9 +53,28 @@
                 </div>
             </header>
 
+            @{
+                var critical = _health.Values.Count(x => x.Status == "critical");
+                var warning = _health.Values.Count(x => x.Status == "warning");
+                var fresh = _sensors.Count(IsFresh);
+            }
+            <div class="twin-stats">
+                <div>Kayıtlı sensör<strong>@_sensors.Count</strong></div>
+                <div>Güncel veri alınan<strong>@fresh</strong></div>
+                <div>Güncel veri bekleyen<strong>@(_sensors.Count - fresh)</strong></div>
+                <div>Kritik veya uyarı<strong>@(critical + warning)</strong></div>
+            </div>
+            <div role="status" class="twin-status @(critical > 0 ? "critical" : warning > 0 ? "warning" : "")">
+                <span><small>GÜNCEL İZLEME DURUMU</small>
+                    <strong>@(critical > 0 ? "Kritik" : warning > 0 ? "Uyarı" : _rulesUnavailable ? "Eşikler doğrulanamadı" : fresh < _sensors.Count || fresh == 0 ? "Güncel veri bekleniyor" : "Normal")</strong>
+                </span>
+                <span>@critical kritik · @warning uyarı · @fresh / @_sensors.Count güncel veri</span>
+            </div>
+            @if (_rulesUnavailable) { <p role="alert">Alarm kuralları yenilenemedi.</p> }
+
             @* ── Sensör kategori sekmeleri ── *@
             <div class="saha-category-tabs" aria-label="Sensör kategorisi">
-                @foreach (var category in MonitoringHealth.Categories)
+                @foreach (var category in MonitoringHealth.Categories.Prepend("Tümü"))
                 {
                     <button class="@(_category == category ? "selected" : "")"
                             aria-pressed="@(_category == category)"
@@ -73,8 +95,7 @@
                                             Sensors="@TwinModelSensors"
                                             SelectedId="_selected?.Id"
                                             OnSelect="SelectTwinSensor"
-                                            EnablePositionEditing="true"
-                                            OnModelPositionSelected="SaveModelPositionAsync"
+                                            ShowSensorPanel="false" ShowHeader="true"
                                             OnLoadFailed="CustomModelLoadFailed" />
                     }
                     else if (HasSupportedModel)
@@ -88,9 +109,7 @@
                                     OnSelect="SelectSensor"
                                     StatusFor="SensorStatus"
                                     IsLiveFor="HasLiveData"
-                                    EnablePositionEditing="@(!string.IsNullOrWhiteSpace(_structure.ImageUrl))"
-                                    OnModelPositionSelected="SaveModelPositionAsync"
-                                    OnImagePositionSelected="SaveImagePositionAsync" />
+                                    EnablePositionEditing="false" />
                     }
                     else
                     {
@@ -102,8 +121,7 @@
                                     OnSelect="SelectSensor"
                                     StatusFor="SensorStatus"
                                     IsLiveFor="HasLiveData"
-                                    EnablePositionEditing="@(!string.IsNullOrWhiteSpace(_structure.ImageUrl))"
-                                    OnImagePositionSelected="SaveImagePositionAsync" />
+                                    EnablePositionEditing="false" />
                     }
 
                     @* Sensör popup *@
@@ -148,6 +166,8 @@
                             </select>
                             <select aria-label="Telemetri akış durumu" @bind="TelemetryStatus">
                                 <option value="">Tüm durumlar</option>
+                                <option value="critical">Kritik</option>
+                                <option value="warning">Uyarı</option>
                                 <option value="live">Akış alınıyor</option>
                                 <option value="waiting">Veri bekleniyor</option>
                             </select>
@@ -245,10 +265,29 @@
     private int TelemetryPageCount  => Math.Max(1, (TelemetrySensors.Count() + 9) / 10);
     private int TelemetryPage       => Math.Clamp(_telemetryPage, 0, TelemetryPageCount - 1);
 
-    private DateTime? LastSeen(Sensor s) => Streams(s).SelectMany(x => x.Value).Select(x => (DateTime?)x.Time).Max();
-    private bool HasLiveData(Sensor s)   => IsFresh(s);
-    private string SensorStatus(Sensor s) => MonitoringHealth.Sensor(LastSeen(s), s.Status.ToString() is "Warning" or "Alarm" ? s.Status.ToString() : null, [], DateTime.UtcNow);
-    private string SensorUrl(Sensor s)   => $"/sensor-dashboard?structureId={Id}&deviceId={Uri.EscapeDataString(s.DeviceId)}";
+    private readonly Dictionary<Guid, SensorDataPoint> _latest = [];
+    private readonly Dictionary<Guid, (string Status, DateTime? Seen)> _health = [];
+    private List<AlertRuleDto> _rules = [];
+    private bool _rulesUnavailable;
+    private DateTime? LastSeen(Sensor s) => _health.GetValueOrDefault(s.Id).Seen;
+    private bool HasLiveData(Sensor s) => IsFresh(s);
+    private string SensorStatus(Sensor s) => _health.GetValueOrDefault(s.Id).Status ?? "no-data";
+
+    private void UpdateHealth(Sensor sensor, SensorUpdatedEvent? live = null)
+    {
+        _health[sensor.Id] = PanelSensorHealth.Evaluate(sensor, Id, _latest.GetValueOrDefault(sensor.Id),
+            live ?? RealtimeState.GetLatestForStructure(sensor.DeviceId, Id), Alerts.ActiveFieldAlerts, _rules, DateTime.UtcNow);
+    }
+
+    private void OnAlert(FieldAlert alert) => _ = InvokeAsync(() =>
+    {
+        if (!CanRead || alert.StructureId is Guid site && site != Id) return;
+        foreach (var sensor in _sensors.Where(s => s.DeviceId == alert.DeviceId && s.LocationId == alert.LocationId))
+            UpdateHealth(sensor);
+        StateHasChanged();
+    });
+
+    private string SensorUrl(Sensor s) => $"/sensor-dashboard?structureId={Id}&deviceId={Uri.EscapeDataString(s.DeviceId)}";
     private void SetCategory(string category) { _category = category; _telemetryPage = 0; _telemetryType = ""; _popup = false; }
     private string PlanImageUrl => !string.IsNullOrWhiteSpace(_structure?.ImageUrl) ? _structure.ImageUrl
         : "/images/structures/" + (_structure?.StructureType.ToString().ToLowerInvariant() switch
@@ -263,7 +302,7 @@
         (string.IsNullOrWhiteSpace(search) || (s.EffectiveDisplayName + " " + s.Name + " " + s.DeviceId).Contains(search.Trim(), StringComparison.CurrentCultureIgnoreCase))
         && (type.Length == 0 || s.SensorType.ToString() == type);
 
-    private IReadOnlyList<Sensor> ModelSensors => _sensors.Where(s => MonitoringHealth.Category(s.SensorType.ToString()) == _category).ToArray();
+    private IReadOnlyList<Sensor> ModelSensors => _sensors.Where(s => (_category == "Tümü" || MonitoringHealth.Category(s.SensorType.ToString()) == _category)).ToArray();
     private IReadOnlyList<TwinModelSensor> TwinModelSensors => ModelSensors.Select(sensor =>
         new TwinModelSensor(
             sensor.Id,
@@ -279,13 +318,19 @@
             IsLive: HasLiveData(sensor),
             DeviceId: sensor.DeviceId,
             LastDataAt: LastSeen(sensor),
-            DataStatus: SensorStatus(sensor),
+            DataStatus: MonitoringHealth.Label(SensorStatus(sensor)),
             LastValue: sensor.LastValue,
             Metrics: sensor.Metrics)).ToArray();
     private IEnumerable<Sensor> TelemetrySensors => _sensors
-        .Where(s => MonitoringHealth.Category(s.SensorType.ToString()) == _category
+        .Where(s => (_category == "Tümü" || MonitoringHealth.Category(s.SensorType.ToString()) == _category)
                && Matches(s, _telemetrySearch, _telemetryType)
-               && (_telemetryStatus == "" || (_telemetryStatus == "live" ? IsFresh(s) : !IsFresh(s))))
+               && (_telemetryStatus switch
+               {
+                   "" => true,
+                   "live" => IsFresh(s),
+                   "waiting" => !IsFresh(s),
+                   _ => SensorStatus(s) == _telemetryStatus
+               }))
         .OrderBy(s => s.Name).ThenBy(s => s.Id);
 
     private CancellationTokenSource? _loadCts;
@@ -320,65 +365,6 @@
             SelectSensor(sensor);
     }
 
-    private async Task SaveModelPositionAsync(ModelPositionSelection position)
-    {
-        var sensor = _sensors.FirstOrDefault(item => item.Id == position.SensorId);
-        if (sensor is null || string.IsNullOrWhiteSpace(_structure?.ModelUrl))
-        {
-            _error = "GLB konumu kaydedilemedi. Sensör veya yapı modeli bulunamadı.";
-            return;
-        }
-
-        try
-        {
-            await StructuresUC.UpdateSensor3DPositionAsync(
-                sensor.Id,
-                position.PositionX,
-                position.PositionY,
-                position.PositionZ,
-                position.RotationX,
-                position.RotationY,
-                position.RotationZ);
-            sensor.PositionX = position.PositionX;
-            sensor.PositionY = position.PositionY;
-            sensor.PositionZ = position.PositionZ;
-            sensor.RotationX = position.RotationX;
-            sensor.RotationY = position.RotationY;
-            sensor.RotationZ = position.RotationZ;
-            _selected = sensor;
-        }
-        catch (HttpRequestException ex)
-        {
-            Logger.LogError(ex, "GLB sensör konumu kaydedilemedi. StructureId: {StructureId}, SensorId: {SensorId}", Id, sensor.Id);
-            _error = "GLB sensör konumu kaydedilemedi. Bağlantıyı kontrol edip yeniden deneyin.";
-            throw;
-        }
-    }
-
-    private async Task SaveImagePositionAsync(ImagePositionSelection position)
-    {
-        var sensor = _sensors.FirstOrDefault(item => item.Id == position.SensorId);
-        if (sensor is null || string.IsNullOrWhiteSpace(_structure?.ImageUrl))
-        {
-            _error = "Görsel konumu kaydedilemedi. Sensör veya yapı görseli bulunamadı.";
-            return;
-        }
-
-        try
-        {
-            await StructuresUC.UpdateSensorImagePositionAsync(sensor.Id, position.ImagePositionX, position.ImagePositionY);
-            sensor.ImagePositionX = position.ImagePositionX;
-            sensor.ImagePositionY = position.ImagePositionY;
-            _selected = sensor;
-        }
-        catch (HttpRequestException ex)
-        {
-            Logger.LogError(ex, "Görsel sensör konumu kaydedilemedi. StructureId: {StructureId}, SensorId: {SensorId}", Id, sensor.Id);
-            _error = "Görsel sensör konumu kaydedilemedi. Bağlantıyı kontrol edip yeniden deneyin.";
-            throw;
-        }
-    }
-
     private void ApplyInventory(Structure structure, IReadOnlyList<Sensor> sensors)
     {
         _structure = structure;
@@ -406,13 +392,13 @@
     private IReadOnlyList<double> Waveform(Sensor s) => _waveforms.TryGetValue(s.Id, out var w) ? w.Values : [];
     private bool IsFresh(Sensor s) => LastSeen(s) is { } t && t.ToUniversalTime() >= DateTime.UtcNow.AddMinutes(-2) && t.ToUniversalTime() <= DateTime.UtcNow.AddSeconds(30);
 
-    protected override void OnInitialized() { RealtimeState.OnSensorDataReceived += OnSensor; }
+    protected override void OnInitialized() { RealtimeState.OnSensorDataReceived += OnSensor; Alerts.OnFieldAlertReceived += OnAlert; }
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
         _loadCts?.Cancel(); _loadCts?.Dispose(); _loadCts = new(); var ct = _loadCts.Token;
-        _loading = true; _error = null; _customGlbFailed = false; _structure = null; _selected = null; _sensors = []; _series.Clear(); _waveforms.Clear();
+        _loading = true; _error = null; _customGlbFailed = false; _structure = null; _selected = null; _sensors = []; _latest.Clear(); _health.Clear(); _rules = []; _rulesUnavailable = false; _series.Clear(); _waveforms.Clear();
         try
         {
             var scope = await Access.GetAsync(BarajPermissions.Dashboard, PortalMenuPermissions.DigitalTwin, ct);
@@ -425,7 +411,7 @@
             var sensors = await StructuresUC.GetAllSensorsAsync(ct); ct.ThrowIfCancellationRequested();
             ApplyInventory(structure, sensors);
             _popup = false; _telemetryPage = 0;
-            _category = MonitoringHealth.Categories.FirstOrDefault(c => _sensors.Any(s => !IsCamera(s) && MonitoringHealth.Category(s.SensorType.ToString()) == c)) ?? "Kamera";
+            _category = "Tümü";
             _selected = _sensors.FirstOrDefault(s => !IsCamera(s));
             _telemetrySearch = ""; _telemetryType = ""; _telemetryStatus = "";
             _loading = false; await InvokeAsync(StateHasChanged);
@@ -438,25 +424,56 @@
 
     private async Task RefreshAsync(bool history, CancellationToken ct)
     {
-        var sensors = _sensors.Where(s => !IsCamera(s)).ToArray(); var failed = 0;
+        try
+        {
+            var rules = await Rules.GetAllAsync(ct);
+            ct.ThrowIfCancellationRequested();
+            _rules = rules;
+            _rulesUnavailable = false;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        {
+            Logger.LogWarning(ex, "Alarm kuralları alınamadı.");
+            _rulesUnavailable = true;
+        }
+        var sensors = _sensors.Where(s => !IsCamera(s)).ToArray();
         await Parallel.ForEachAsync(sensors, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (sensor, token) =>
         {
             try
             {
-                var rows = history ? await ReadHistory(sensor, token) : [];
-                var latest = await ReadLatest(sensor, token); token.ThrowIfCancellationRequested();
+                List<MonitorRow> rows = [];
+                if (history)
+                {
+                    try { rows = await ReadHistory(sensor, token); }
+                    catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+                    {
+                        Logger.LogDebug(ex, "Ölçüm geçmişi alınamadı: {SensorId}", sensor.Id);
+                    }
+                }
+                var latest = await Measurements.GetLatestAsync(sensor.DeviceId, Id, token); token.ThrowIfCancellationRequested();
                 await InvokeAsync(() =>
                 {
                     if (token.IsCancellationRequested) return;
                     foreach (var row in rows) Add(sensor, row.Timestamp, row.Metrics, row.Samples, row.SamplingRate);
-                    if (latest is not null) Add(sensor, latest.Timestamp, latest.Metrics, latest.Samples, latest.SamplingRate);
+                    if (latest != null && latest.LocationId == sensor.LocationId)
+                    {
+                        _latest[sensor.Id] = latest;
+                        Add(sensor, latest.Timestamp, latest.Metrics, latest.Samples, latest.SamplingRate);
+                    }
+                    else _latest.Remove(sensor.Id);
                 });
             }
-            catch (OperationCanceledException) { throw; }
-            catch { Interlocked.Increment(ref failed); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { Logger.LogWarning(ex, "Son ölçüm alınamadı: {SensorId}", sensor.Id); }
         });
         if (!ct.IsCancellationRequested)
-            await InvokeAsync(() => { StateHasChanged(); });
+            await InvokeAsync(() =>
+            {
+                if (ct.IsCancellationRequested) return;
+                _health.Clear();
+                foreach (var sensor in _sensors) UpdateHealth(sensor);
+                StateHasChanged();
+            });
     }
 
     private async Task PollAsync(CancellationToken ct)
@@ -513,7 +530,8 @@
     private void OnSensor(SensorUpdatedEvent value) => _ = InvokeAsync(() =>
     {
         if (!CanRead || _loadCts?.IsCancellationRequested != false || value.StructureId.HasValue && value.StructureId != Id) return;
-        var sensor = _sensors.FirstOrDefault(s => s.DeviceId == value.DeviceId); if (sensor is null) return;
+        var sensor = _sensors.FirstOrDefault(s => s.DeviceId == value.DeviceId && s.LocationId == value.LocationId); if (sensor is null) return;
+        UpdateHealth(sensor, value);
         Add(sensor, value.Timestamp, value.AllMetrics.Count > 0 ? value.AllMetrics : new Dictionary<string, double> { { value.MetricKey, value.CurrentValue } });
         StateHasChanged();
     });
@@ -526,14 +544,5 @@
         var to = Uri.EscapeDataString(DateTime.UtcNow.ToString("O"));
         return await http.GetFromJsonAsync<List<MonitorRow>>($"api/sensor-data?deviceId={Uri.EscapeDataString(sensor.DeviceId)}&structureId={Id}&from={from}&to={to}&limit=120", ct) ?? [];
     }
-    private async Task<MonitorRow?> ReadLatest(Sensor sensor, CancellationToken ct)
-    {
-        using var http = Clients.CreateClient("timeseries-api");
-        using var response = await http.GetAsync($"api/sensor-data/latest/{Uri.EscapeDataString(sensor.DeviceId)}?structureId={Id}", ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<MonitorRow>(ct);
-    }
-
-    public void Dispose() { _loadCts?.Cancel(); _loadCts?.Dispose(); RealtimeState.OnSensorDataReceived -= OnSensor; }
+    public void Dispose() { _loadCts?.Cancel(); _loadCts?.Dispose(); RealtimeState.OnSensorDataReceived -= OnSensor; Alerts.OnFieldAlertReceived -= OnAlert; }
 }

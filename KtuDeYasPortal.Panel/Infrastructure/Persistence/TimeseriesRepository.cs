@@ -59,11 +59,25 @@ public class TimeseriesRepository : ITimeseriesRepository
         return rows.Select(ToDataPoint).ToList();
     }
 
-    private static SensorDataPoint ToDataPoint(ApiRow row) =>
-        new(row.DeviceId, row.LocationId, row.Timestamp, row.Metrics ?? new());
+    private static SensorDataPoint ToDataPoint(ApiRow row)
+    {
+        var metrics = row.Metrics?.Where(x => double.IsFinite(x.Value)).ToDictionary(x => x.Key, x => x.Value) ?? [];
+        if (metrics.Count == 0 && row.Samples is { Count: > 0 } && double.IsFinite(row.Samples[^1]))
+            metrics["Son örnek"] = row.Samples[^1];
+        if (row.SamplingRate is double rate && double.IsFinite(rate)) metrics["sampling_rate"] = rate;
+        if (row.SampleCount is int count) metrics["sample_count"] = count;
+        if (row.DurationSeconds is double duration && double.IsFinite(duration)) metrics["duration_seconds"] = duration;
+        if (metrics.TryGetValue("samplingRate", out var legacyRate)) metrics.TryAdd("sampling_rate", legacyRate);
+        if (metrics.TryGetValue("sampleCount", out var legacyCount)) metrics.TryAdd("sample_count", legacyCount);
+        return new(row.DeviceId, row.LocationId, row.Timestamp, metrics, row.Samples, row.SamplingRate);
+    }
 
     private sealed class ApiRow
     {
+        public double? SamplingRate { get; set; }
+        public int? SampleCount { get; set; }
+        public double? DurationSeconds { get; set; }
+        public List<double>? Samples { get; set; }
         public string DeviceId { get; set; } = string.Empty;
         public string LocationId { get; set; } = string.Empty;
         public DateTime Timestamp { get; set; }

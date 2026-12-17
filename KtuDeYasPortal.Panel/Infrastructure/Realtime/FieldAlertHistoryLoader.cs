@@ -56,7 +56,7 @@ public sealed class FieldAlertHistoryLoader : BackgroundService
                 _state.UpsertFieldAlert(new FieldAlert(
                     alert.AlarmId, alert.DeviceId, alert.LocationId ?? "default",
                     alert.Severity, alert.Message, alert.Timestamp,
-                    alert.Metric, alert.Value, alert.Threshold));
+                    alert.Metric, alert.Value, alert.Threshold, StructureId: alert.StructureId));
                 loaded++;
             }
 
@@ -70,5 +70,5 @@ public sealed class FieldAlertHistoryLoader : BackgroundService
 
     private sealed record PersistedFieldAlert(
         string AlarmId, string DeviceId, string? LocationId, string Severity,
-        string Message, DateTime Timestamp, string? Metric, double? Value, double? Threshold);
+        string Message, DateTime Timestamp, string? Metric, double? Value, double? Threshold, Guid? StructureId = null);
 }

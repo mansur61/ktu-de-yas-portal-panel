@@ -15,6 +15,7 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
     private static readonly IReadOnlyDictionary<string, string> ImageRepositories =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["SENSOR_INGESTION_IMAGE"] = "sensor-ingestion-service",
             ["NODERED_IMAGE"] = "ktu-nodered",
             ["EDGE_LAYER_IMAGE"] = "ktu-edge-layer",
             ["ALERT_EVALUATOR_IMAGE"] = "ktu-alert-evaluator-worker",
@@ -27,7 +28,7 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
 
     public async Task<IReadOnlyDictionary<string, string>> ResolveLatestAsync(bool includeSharedServices = true, CancellationToken cancellationToken = default)
     {
-        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not ("TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE"));
+        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not ("SENSOR_INGESTION_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE"));
         var resolutions = await Task.WhenAll(repositories.Select(async image =>
             (EnvironmentKey: image.Key, Image: await ResolveImageAsync(image.Value, cancellationToken))));
 

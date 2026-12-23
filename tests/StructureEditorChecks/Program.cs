@@ -19,6 +19,53 @@ void Check(bool condition, string description)
 void SetField(string name, object value) =>
     pageType.GetField(name, Flags)!.SetValue(page, value);
 
+var editor = new AlertRules();
+var site = new Structure { Sensors = [
+    new() { DeviceId = "x", SensorType = "Accelerometer" },
+    new() { DeviceId = "z", SensorType = "Accelerometer" },
+    new() { DeviceId = "t", SensorType = "Temperature" }
+] };
+typeof(AlertRules).GetField("_structures", Flags)!.SetValue(editor, new List<Structure> {
+    site, new() { Sensors = [new() { DeviceId = "other" }] }
+});
+var scope = (AlertRuleDto)typeof(AlertRules).GetField("_form", Flags)!.GetValue(editor)!;
+scope.StructureId = site.Id;
+scope.SensorType = "Accelerometer";
+var available = (IEnumerable<StructureSensor>)typeof(AlertRules).GetProperty("AvailableSensors", Flags)!.GetValue(editor)!;
+Check(available.Select(s => s.DeviceId).SequenceEqual(["x", "z"]), "Devices filtered by site and type");
+var selection = (Dictionary<string, AlarmThreshold>)typeof(AlertRules).GetField("_selected", Flags)!.GetValue(editor)!;
+void Pick(string id) => typeof(AlertRules).GetMethod("SelectDevice", Flags)!.Invoke(editor, [id, true]);
+Pick("*");
+Pick("x");
+Pick("z");
+Check(selection.Count == 2 && selection["x"] != selection["z"], "Independent thresholds replace wildcard");
+Pick("*");
+Check(selection.Keys.Single() == "*", "Wildcard clears individual selection");
+typeof(AlertRules).GetMethod("ResetScope", Flags)!.Invoke(editor, null);
+Check(selection.Count == 0, "Scope change clears device selection");
+
+var commonRule = new AlertRuleDto { StructureId = Guid.NewGuid(), Metric = "samples", Severity = "critical" };
+foreach (var (device, baseline, low, high) in new[] { ("x", 0d, -0.01, 0.01), ("y", 0d, -0.01, 0.01), ("z", 1d, 0.99, 1.01) })
+{
+    var limit = new AlarmThreshold();
+    limit.SetTrialRange(baseline);
+    var pair = limit.Build(device, commonRule).ToList();
+    bool Matches(double value) => pair.Any(r => DeYas.Contracts.MonitoringHealth.ThresholdMatches(
+        value, r.Operator, r.Threshold, r.ThresholdLower, r.ThresholdUpper));
+    Check(pair.Count == 2 && pair.All(r => r.StructureId == commonRule.StructureId &&
+        r.DeviceId == device && r.Severity == "critical" && r.Metric == "samples"), $"Rule scope {device}");
+    Check(!Matches(low) && !Matches(baseline) && !Matches(high), $"Normal range {device}");
+    Check(Matches(low - 0.001) && Matches(high + 0.001), $"Outside range {device}");
+}
+var inclusive = new AlarmThreshold { Condition = "inside", Lower = -1, Upper = 1 }.Build("*", commonRule).Single();
+Check(inclusive.DeviceId == "*" && AlarmThreshold.From(inclusive).Condition == "inside", "Existing inclusive range");
+try
+{
+    new AlarmThreshold { Condition = "outside", Lower = 2, Upper = 1 }.Build("x", commonRule).ToList();
+    throw new Exception("Reversed limits accepted");
+}
+catch (ArgumentException) { checks++; }
+
 var wizardSensorId = Guid.NewGuid();
 SetField("_newStructureSensors", new List<Sensor>
 {
@@ -96,6 +143,20 @@ var snapshot = new PanelAlertSnapshot([
     new(structureId, "Setam", probe, reading),
     new(otherSite, "Other", probe, reading)
 ], [rule], false);
+var testGroup = new DeYas.Contracts.SensorAlarmGroup(true, 1, [
+    new("other", "outside", null, -0.01, 0.01),
+    new(probe.DeviceId, "outside", null, 0.99, 1.01)
+]);
+var groupRule = new AlertRuleDto { DeviceId = "other", StructureId = structureId, Metric = "samples",
+    SensorGroup = testGroup, Operator = "group", Severity = "critical" };
+var groupedSnapshot = snapshot with { Rules = [groupRule] };
+Check(groupedSnapshot.CurrentIssues(notifications, realtime, now, true).Single().Reason!.Contains("Hepsi"),
+    "Member breach visible without group alarm");
+Check(groupedSnapshot.CurrentIssues(notifications, realtime, now.AddSeconds(121), true).Count == 0,
+    "Group reading expires");
+typeof(AlertRules).GetMethod("OpenEdit", Flags)!.Invoke(editor, [groupRule]);
+Check(selection.Count == 2 && selection[probe.DeviceId].Lower == 0.99 &&
+    (string)typeof(AlertRules).GetField("_mode", Flags)!.GetValue(editor)! == "all", "Reopen grouped rule");
 var issue = snapshot.CurrentIssues(notifications, realtime, now).Single();
 Check(issue.SiteId == structureId && issue.Status == "critical", "Alarm feed counts the affected sensor in its own structure");
 Check(notifications.FieldAlertCount == 0, "Calculated thresholds do not create field notifications");

@@ -2,18 +2,17 @@
 @inject PanelApiClients Clients
 
 <section class="card card-body mb-3">
-    <h2 class="h5">İvme grafiği</h2>
-    <div class="d-flex align-items-center gap-2 mb-1">
-        <label for="minimum-span">En küçük Y ekseni aralığı (g)</label>
-        <button type="button" class="btn btn-link btn-sm p-1" aria-label="Y ekseni aralığı hakkında bilgi"
-                aria-controls="span-help" aria-expanded="@(_showHelp ? "true" : "false")" @onclick="() => _showHelp = !_showHelp">
-            <i class="bi bi-info-circle" aria-hidden="true"></i>
-        </button>
-    </div>
-    <p hidden="@(!_showHelp)" id="span-help" class="text-muted">Canlı grafik ve Grafana bu aralığı ölçümlerin etrafına ortalar. Daha büyük hareketlerde eksen genişler. Tam otomatik ölçek için 0 girin.</p>
+    <h1 class="h5">İvme grafiği</h1>
+    <p id="span-help">
+        Küçük dalgalanmaların grafikte olduğundan büyük görünmesini önlemek için dikey eksenin en az kaç g göstereceğini seçin.
+        Örneğin Z ekseni 0,999–1,001 g arasında değişirken 0,04 g seçerseniz grafik yaklaşık 0,98–1,02 g aralığını gösterir. Böylece 0,002 g dalgalanma grafiğin yüksekliğinin yalnızca %5’ini kaplar.
+        Daha büyük hareketlerde ölçek genişler. Tam otomatik ölçek için 0 girin.
+    </p>
+    <p>Bu ayar yalnızca canlı izleme ve Grafana grafiklerini etkiler. Ölçümler ve alarm eşikleri değişmez.</p>
+    <label class="mb-1" for="minimum-span">En küçük Y ekseni aralığı (g)</label>
     <div class="d-flex gap-2">
         <input id="minimum-span" type="number" class="form-control w-auto" min="0" step="any"
-               aria-describedby="@(_showHelp ? "span-help" : null)" @bind="_span" disabled="@(!_loaded || _busy)" />
+               aria-describedby="span-help" @bind="_span" disabled="@(!_loaded || _busy)" />
         <button type="button" class="btn btn-primary" disabled="@(!_loaded || _busy)" @onclick="Save">Kaydet</button>
     </div>
     <span role="status">@_message</span>
@@ -21,7 +20,7 @@
 
 @code {
     private double? _span;
-    private bool _loaded, _busy, _showHelp;
+    private bool _loaded, _busy;
     private string? _message;
     private const string Endpoint = "api/chart-settings/waveform";
 

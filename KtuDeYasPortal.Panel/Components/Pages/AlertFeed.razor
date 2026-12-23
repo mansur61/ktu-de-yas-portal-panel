@@ -38,10 +38,16 @@
                 FeedTab.Threshold => ("Anlık Eşik İhlalleri", _snapshot is null || _error || _snapshot.Partial ? "—" : issues.Count.ToString()),
                 _ => ("Alarm Geçmişi", _history?.Count.ToString() ?? "—")
             };
-            <button type="button" class="nav-link @(_tab == tab ? "active fw-bold" : "")"
-                    aria-pressed="@(_tab == tab ? "true" : "false")" @onclick="() => _tab = tab">
-                @label <span class="badge rounded-pill bg-secondary ms-1">@count</span>
-            </button>
+            <div class="d-flex align-items-center">
+                <button type="button" class="nav-link @(_tab == tab ? "active fw-bold" : "")"
+                        aria-pressed="@(_tab == tab ? "true" : "false")" @onclick="() => _tab = tab">
+                    @label <span class="badge rounded-pill bg-secondary ms-1">@count</span>
+                </button>
+                @if (tab == FeedTab.Threshold)
+                {
+                    <ThresholdInfo />
+                }
+            </div>
         }
     </div>
     <div class="alert alert-info py-2" role="note">
@@ -52,7 +58,7 @@
                 <span>Menü rozeti tüm yapılardaki aktif saha bildirimlerini sayar. Bu liste seçili yapıya göre daralır. Normale dönen alarmlar listeden çıkar.</span>
                 break;
             case FeedTab.Threshold:
-                <span>Güncel ölçümü bir kuralın eşiğini aşan sensörler burada birer kez sayılır. Eşik ihlali tek başına menü rozetini veya iletilen alarm sayısını artırmaz.</span>
+                <span>Liste 10 saniyede bir yenilenir. Her sensör bir kez sayılır.</span>
                 break;
             default:
                 <span>Son 3 günde kaydedilen alarmlar ve iletim durumları gösterilir. Normale dönen alarmlar geçmişte kalır.</span>
@@ -129,6 +135,7 @@
                     </span>
                     <strong>@issue.SiteName</strong> · @issue.Sensor.EffectiveDisplayName
                     <code>@issue.Sensor.DeviceId</code>
+                    <span>@issue.Reason</span>
                     <span class="ms-auto text-primary">Dijital İkiz →</span>
                 </a>
             }

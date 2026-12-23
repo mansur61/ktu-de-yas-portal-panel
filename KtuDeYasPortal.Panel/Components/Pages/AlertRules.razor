@@ -65,7 +65,7 @@ else
                         <td>@RuleScopeLabel(rule)</td>
                         <td>
                             <span class="badge bg-secondary font-monospace">
-                                @(rule.DeviceId == "*" ? "Tümü" : rule.DeviceId)
+                                @(rule.SensorGroup is { } devices ? $"{devices.Members.Length} sensör" : rule.DeviceId == "*" ? "Tümü" : rule.DeviceId)
                             </span>
                         </td>
                         <td>
@@ -74,8 +74,21 @@ else
                             </span>
                         </td>
                         <td><code>@rule.Metric</code></td>
-                        <td><strong>@(rule.ThresholdLower.HasValue ? "Aralık" : rule.Operator)</strong></td>
-                        <td><strong>@(rule.ThresholdLower.HasValue ? $"{rule.ThresholdLower} – {rule.ThresholdUpper}" : rule.Threshold.ToString())</strong></td>
+                        @if (rule.SensorGroup is { } group)
+                        {
+                            <td>@(group.RequireAll ? $"Hepsi · {group.WindowSeconds} sn" : "Herhangi biri")</td>
+                            <td>
+                                @foreach (var member in group.Members)
+                                {
+                                    <div><code>@member.DeviceId</code> · @member.Describe()</div>
+                                }
+                            </td>
+                        }
+                        else
+                        {
+                            <td><strong>@(rule.ThresholdLower.HasValue ? "Aralık içinde" : rule.Operator)</strong></td>
+                            <td><strong>@(rule.ThresholdLower.HasValue ? $"{rule.ThresholdLower} – {rule.ThresholdUpper}" : rule.Threshold.ToString())</strong></td>
+                        }
                         <td>
                             <span class="badge @SeverityBadge(rule.Severity)">
                                 @rule.Severity
@@ -117,7 +130,7 @@ else
 @if (_showForm)
 {
     <div class="modal fade show d-block" tabindex="-1" @onclick="CloseForm">
-        <div class="modal-dialog modal-lg" @onclick:stopPropagation="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable" @onclick:stopPropagation="true">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">
@@ -127,56 +140,62 @@ else
                     <button type="button" class="btn-close" @onclick="CloseForm"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="row g-3">
+                    <fieldset class="row g-3" disabled="@_saving">
                         <div class="col-md-6">
                             <label for="rule-site" class="form-label">Yapı</label>
-                            <select id="rule-site" class="form-select" @bind="_form.StructureId">
+                            <select id="rule-site" class="form-select" @bind="_form.StructureId" @bind:after="ResetScope">
                                 <option value="">Tüm yapılar</option>
                                 @foreach (var site in _structures) { <option value="@site.Id">@site.Name</option> }
                             </select>
                         </div>
                         <div class="col-md-6">
                             <label for="rule-type" class="form-label">Sensör türü</label>
-                            <select id="rule-type" class="form-select" @bind="_form.SensorType">
+                            <select id="rule-type" class="form-select" @bind="_form.SensorType" @bind:after="ResetScope">
                                 <option value="">Tüm türler</option>
                                 @foreach (var type in Enum.GetValues<SensorType>()) { <option value="@type">@RuleTypeLabel(type)</option> }
                             </select>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Cihaz ID <small class="text-muted">('*' = tümü)</small></label>
-                            <input class="form-control font-monospace" @bind="_form.DeviceId"
-                                   placeholder="sensor-01 veya *" />
+                        <div class="col-12">
+                            <div class="d-flex flex-wrap gap-3 align-items-center">
+                                <strong>Cihaz ID</strong>
+                                <label><input type="checkbox" checked="@_selected.ContainsKey("*")" @onchange='e => SelectDevice("*", e.Value is true)' /> Tümü (*)</label>
+                                @if (_form.StructureId.HasValue)
+                                {
+                                    <span class="text-muted small">Birden fazla sensör seçebilirsiniz.</span>
+                                }
+                            </div>
+                            @{ var sensors = AvailableSensors.ToList(); }
+                            @if (_form.StructureId.HasValue)
+                            {
+                                <div class="border rounded p-2 mt-2 overflow-auto" style="max-height:12rem">
+                                    @foreach (var sensor in sensors)
+                                    {
+                                        <label class="d-flex gap-2 align-items-center py-1" @key="sensor.DeviceId">
+                                            <input type="checkbox" checked="@_selected.ContainsKey(sensor.DeviceId)"
+                                                   @onchange="e => SelectDevice(sensor.DeviceId, e.Value is true)" />
+                                            <span>@sensor.EffectiveDisplayName</span>
+                                            <code class="text-break">@sensor.DeviceId</code>
+                                        </label>
+                                    }
+                                    @if (sensors.Count == 0) { <span>Bu kapsamda kayıtlı sensör yok.</span> }
+                                </div>
+                                @foreach (var id in _selected.Keys.Where(id => id != "*" && sensors.All(s => s.DeviceId != id)))
+                                {
+                                    <label><input type="checkbox" checked @onchange="() => SelectDevice(id, false)" /> @id (envanterde yok)</label>
+                                }
+                            }
+                            else
+                            {
+                                <input class="form-control mt-2 font-monospace" aria-label="Cihaz ID" value="@_selected.Keys.FirstOrDefault()"
+                                       @onchange="SetManualDevice" placeholder="Cihaz ID veya *" />
+                            }
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Metrik</label>
                             <input class="form-control font-monospace" @bind="_form.Metric"
                                    placeholder="temperature, humidity, pressure…" />
                         </div>
-                        <div class="col-12"><label><input type="checkbox" @bind="_range" /> Kapalı aralıkta alarm üret</label></div>
-                        @if (_range)
-                        {
-                            <label class="col-md-4">Alt sınır<input class="form-control" type="number" step="any" @bind="_form.ThresholdLower" /></label>
-                            <label class="col-md-4">Üst sınır<input class="form-control" type="number" step="any" @bind="_form.ThresholdUpper" /></label>
-                        }
-                        else
-                        {
-                        <div class="col-md-4">
-                            <label class="form-label">Operatör</label>
-                            <select class="form-select" @bind="_form.Operator">
-                                <option value=">">&gt; (büyük)</option>
-                                <option value=">=">&gt;= (büyük eşit)</option>
-                                <option value="<">&lt; (küçük)</option>
-                                <option value="<=">&lt;= (küçük eşit)</option>
-                                <option value="==">== (eşit)</option>
-                            </select>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label">Eşik Değeri</label>
-                            <input class="form-control" type="number" step="any"
-                                   @bind="_form.Threshold" />
-                        </div>
-                        }
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label">Önem Derecesi</label>
                             <select class="form-select" @bind="_form.Severity">
                                 <option value="info">info</option>
@@ -187,7 +206,7 @@ else
                         <div class="col-md-6">
                             <label class="form-label">
                                 Veri Kaynağı
-                                <small class="text-muted ms-1">— Flink hangi stream'i değerlendirsin?</small>
+
                             </label>
                             <select class="form-select" @bind="_form.DataSource">
                                 <option value="timeseries">timeseries — Sensör zaman serisi</option>
@@ -198,13 +217,81 @@ else
                             </select>
                         </div>
                         <div class="col-12">
+                            @if (Grouped)
+                            {
+                                <div class="border rounded p-3 mb-3 bg-light">
+                                    <label class="form-label" for="match-mode">Alarm oluşturma koşulu</label>
+                                    <select id="match-mode" class="form-select" @bind="_mode">
+                                        <option value="any">Herhangi bir sensör eşiğini aşarsa</option>
+                                        <option value="all">Tüm seçili sensörler eşiklerini aşarsa</option>
+                                    </select>
+                                    @if (_mode == "all")
+                                    {
+                                        <label class="mt-2">Ölçüm zamanları arasındaki en büyük fark (sn)
+                                            <input class="form-control" type="number" min="1" max="120" @bind="_windowSeconds" />
+                                        </label>
+                                        <p class="small mt-2 mb-0">Belirlenen süre içinde her sensörün son paketinde en az bir değer kendi koşulunu sağlarsa tek alarm kaydedilir. Bir sensör normale döndüğünde alarm kapanır.</p>
+                                    }
+                                    else
+                                    {
+                                        <p class="small mt-2 mb-0">Koşulu sağlayan her sensör için ayrı alarm kaydedilir.</p>
+                                    }
+                                    <p class="small mt-2 mb-0">Bu seçim yalnızca bu kuralı etkiler. Aynı sensörlere ait diğer aktif kurallar ayrıca çalışır.</p>
+                                </div>
+                            }
+                            @foreach (var (id, limit) in _selected)
+                            {
+                                <div class="border rounded p-3 mb-2" @key="id">
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <strong class="text-break">@(id == "*" ? "Tüm cihazlar (*)" : id)</strong>
+                                        @if (IsAccel(id, sensors))
+                                        {
+                                            <span class="small text-muted ms-auto">Deneme aralığı</span>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => limit.SetTrialRange(0)">X / Y ±0,01 g</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => limit.SetTrialRange(1)">Z 0,99–1,01 g</button>
+                                        }
+                                    </div>
+                                    <div class="row g-2">
+                                        <label class="col-md-4">Alarm koşulu
+                                            <select class="form-select" @bind="limit.Condition">
+                                                <option value=">">&gt; Büyük</option>
+                                                <option value=">=">&gt;= Büyük veya eşit</option>
+                                                <option value="<">&lt; Küçük</option>
+                                                <option value="<=">&lt;= Küçük veya eşit</option>
+                                                <option value="==">== Eşit</option>
+                                                <option value="inside">Aralık içinde (sınırlar dahil)</option>
+                                                <option value="outside">Aralık dışında</option>
+                                            </select>
+                                        </label>
+                                        @if (limit.Condition is "inside" or "outside")
+                                        {
+                                            <label class="col-md-4">Alt sınır<input class="form-control" type="number" step="any" @bind="limit.Lower" /></label>
+                                            <label class="col-md-4">Üst sınır<input class="form-control" type="number" step="any" @bind="limit.Upper" /></label>
+                                        }
+                                        else
+                                        {
+                                            <label class="col-md-4">Eşik değeri<input class="form-control" type="number" step="any" @bind="limit.Value" /></label>
+                                        }
+                                    </div>
+                                    @if (limit.Condition == "outside" && !Grouped)
+                                    {
+                                        <small>Alt sınırın altında ve üst sınırın üstünde alarm üretmek için iki ayrı kural kaydedilir. Sınırlarda alarm verilmez.</small>
+                                    }
+                                </div>
+                            }
+                            @if (_editId.HasValue && _selected.Count > 1 && !Grouped)
+                            {
+                                <small>Mevcut kural @_form.DeviceId için güncellenir. Eklenen sensörler için yeni kurallar oluşturulur.</small>
+                            }
+                        </div>
+                        <div class="col-12">
                             <div class="form-check form-switch">
                                 <input class="form-check-input" type="checkbox"
                                        @bind="_form.IsActive" id="chkActive" />
                                 <label class="form-check-label" for="chkActive">Aktif</label>
                             </div>
                         </div>
-                    </div>
+                    </fieldset>
                     @if (!string.IsNullOrEmpty(_formError))
                     {
                         <div class="alert alert-danger mt-3 mb-0">@_formError</div>
@@ -212,7 +299,7 @@ else
                 </div>
                 <div class="modal-footer">
                     <button class="btn btn-secondary" @onclick="CloseForm">İptal</button>
-                    <button class="btn btn-primary" @onclick="SaveAsync" disabled="@_saving">
+                    <button class="btn btn-primary" @onclick="SaveAsync" disabled="@(_saving || _selected.Count == 0)">
                         @if (_saving)
                         {
                             <span class="spinner-border spinner-border-sm me-1"></span>
@@ -237,7 +324,7 @@ else
                     <button type="button" class="btn-close btn-close-white" @onclick="CancelDelete"></button>
                 </div>
                 <div class="modal-body small">
-                    <strong>@_deleteTarget.DeviceId</strong> — @_deleteTarget.Metric @_deleteTarget.Operator @_deleteTarget.Threshold
+                    <strong>@(_deleteTarget.SensorGroup is { } target ? string.Join(", ", target.Members.Select(m => m.DeviceId)) : _deleteTarget.DeviceId)</strong> — @_deleteTarget.Metric
                     <br />Bu kural kalıcı olarak silinecek ve Flink broadcast state'den kaldırılacak.
                 </div>
                 <div class="modal-footer">
@@ -252,7 +339,45 @@ else
 
 </div>
 @code {
-    private bool _range;
+    private string _mode = "any";
+    private int? _windowSeconds = 1;
+    private bool Grouped => _selected.Count > 1 && _form.DataSource == "timeseries" && _form.StructureId.HasValue;
+    private readonly Dictionary<string, AlarmThreshold> _selected = new();
+
+    private IEnumerable<StructureSensor> AvailableSensors => _structures.Where(s => s.Id == _form.StructureId)
+        .SelectMany(s => s.Sensors)
+        .Where(s => !string.IsNullOrWhiteSpace(s.DeviceId) && s.DeviceId != "*" &&
+            (string.IsNullOrEmpty(_form.SensorType) || string.Equals(s.SensorType, _form.SensorType, StringComparison.OrdinalIgnoreCase)))
+        .DistinctBy(s => s.DeviceId).OrderBy(s => s.DeviceId);
+
+    private bool IsAccel(string id, List<StructureSensor> sensors) => _form.Metric.Trim().Equals("samples", StringComparison.OrdinalIgnoreCase)
+        && _form.DataSource is "timeseries" or "*" && sensors.Any(s => s.DeviceId == id &&
+            DeYas.Contracts.MonitoringHealth.Category(s.SensorType) == "İvmeölçer");
+
+    private void ResetScope()
+    {
+        _selected.Clear();
+        _mode = "any";
+        _windowSeconds = 1;
+        _formError = null;
+    }
+
+    private void SelectDevice(string id, bool enabled)
+    {
+        if (!enabled) { _selected.Remove(id); return; }
+        if (id == "*") _selected.Clear();
+        else _selected.Remove("*");
+        _selected[id] = _editId.HasValue && _form.DeviceId == id
+            ? AlarmThreshold.From(_form) : new AlarmThreshold();
+    }
+
+    private void SetManualDevice(ChangeEventArgs e)
+    {
+        var id = e.Value?.ToString()?.Trim();
+        var previous = _selected.Values.FirstOrDefault();
+        _selected.Clear();
+        if (!string.IsNullOrEmpty(id)) _selected[id] = previous ?? new();
+    }
     private List<Structure> _structures = [];
     private List<AlertRuleDto> _rules = [];
     private bool   _loading = true;
@@ -312,10 +437,12 @@ else
 
     private void OpenCreate()
     {
-        _range = false;
+
         _form      = new AlertRuleDto { DeviceId = "*", Metric = "samples", Operator = ">", Severity = "warning", IsActive = true, DataSource = "timeseries" };
         _editId    = null;
         _formError = null;
+        ResetScope();
+        SelectDevice(_form.DeviceId, true);
         _showForm  = true;
     }
 
@@ -323,6 +450,7 @@ else
     {
         _form = new AlertRuleDto
         {
+            SensorGroup = rule.SensorGroup,
             StructureId = rule.StructureId, SensorType = rule.SensorType,
             ThresholdLower = rule.ThresholdLower, ThresholdUpper = rule.ThresholdUpper,
             StartTime = rule.StartTime, EndTime = rule.EndTime, TimeZoneId = rule.TimeZoneId,
@@ -334,40 +462,87 @@ else
             IsActive   = rule.IsActive,
             DataSource = rule.DataSource
         };
-        _range = rule.ThresholdLower.HasValue;
+
         _editId    = rule.Id;
         _formError = null;
+        ResetScope();
+        if (rule.SensorGroup is { } group)
+        {
+            _mode = group.RequireAll ? "all" : "any";
+            _windowSeconds = group.WindowSeconds;
+            foreach (var m in group.Members)
+                _selected[m.DeviceId] = new AlarmThreshold { Condition = m.Condition, Value = m.Value, Lower = m.Lower, Upper = m.Upper };
+        }
+        else SelectDevice(_form.DeviceId, true);
         _showForm  = true;
     }
 
     private void CloseForm()
     {
+        if (_saving) return;
         _showForm  = false;
         _formError = null;
     }
 
     private async Task SaveAsync()
     {
-        if (!_range) _form.ThresholdLower = _form.ThresholdUpper = null;
-        else if (_form.ThresholdLower is null || _form.ThresholdUpper is null || _form.ThresholdLower > _form.ThresholdUpper) { _formError = "Geçerli alt ve üst sınır girin."; return; }
-        _formError = Validate(_form);
-        if (_formError is not null) return;
-
-        _saving = true;
+        if (_saving) return;
+        if (_selected.Count == 0) { _formError = "En az bir cihaz veya Tümü seçin."; return; }
+        if (_editId.HasValue && _selected.Count > 1 && !Grouped && !_selected.ContainsKey(_form.DeviceId))
+        {
+            _formError = "Çoklu düzenlemede mevcut cihazı seçili bırakın veya yeni kural ekleyin.";
+            return;
+        }
+        List<AlertRuleDto> rules;
         try
         {
-            if (_editId.HasValue)
-                await Repo.UpdateAsync(_editId.Value, _form);
-            else
-                await Repo.CreateAsync(_form);
+            if (Grouped)
+            {
+                var members = _selected.Select(x => new SensorLimit(x.Key, x.Value.Condition, x.Value.Value,
+                    x.Value.Lower, x.Value.Upper)).ToArray();
+                var group = new SensorAlarmGroup(_mode == "all", _mode == "all" ? _windowSeconds ?? 0 : 1, members);
+                if (!group.Valid) throw new ArgumentException("Sensör eşiklerini ve süreyi (1–120 sn) kontrol edin.");
+                var sensors = AvailableSensors.Select(s => s.DeviceId).ToHashSet();
+                if (members.Any(m => !sensors.Contains(m.DeviceId)))
+                    throw new ArgumentException("Seçili yapı ve sensör türüyle eşleşmeyen cihaz var.");
+                var combined = new AlertRuleDto
+                {
+                    StructureId = _form.StructureId, SensorType = _form.SensorType,
+                    DeviceId = members[0].DeviceId, Metric = _form.Metric.Trim(), Operator = "group",
+                    SensorGroup = group, Severity = _form.Severity, IsActive = _form.IsActive,
+                    StartTime = _form.StartTime, EndTime = _form.EndTime, TimeZoneId = _form.TimeZoneId
+                };
+                rules = [combined];
+            }
+            else rules = _selected.OrderByDescending(x => x.Key == _form.DeviceId)
+                .SelectMany(x => x.Value.Build(x.Key, _form)).ToList();
+        }
+        catch (ArgumentException ex) { _formError = ex.Message; return; }
+        foreach (var rule in rules)
+        {
+            _formError = Validate(rule);
+            if (_formError is not null) return;
+        }
 
+        _saving = true;
+        var saved = 0;
+        try
+        {
+            foreach (var rule in rules)
+            {
+                if (saved == 0 && _editId.HasValue) await Repo.UpdateAsync(_editId.Value, rule);
+                else await Repo.CreateAsync(rule);
+                saved++;
+            }
             _showForm = false;
-            ShowMessage(_editId.HasValue ? "Kural güncellendi." : "Kural oluşturuldu.");
+            ShowMessage($"{saved} kural kaydedildi.");
             await LoadAsync();
         }
         catch (Exception ex)
         {
-            _formError = $"Hata: {ex.Message}";
+            _showForm = false;
+            await LoadAsync();
+            ShowMessage($"{rules.Count} kuraldan {saved} tanesi onaylandı. {rules[saved].DeviceId} için işlem doğrulanamadı. Tekrar denemeden önce listeyi kontrol edin. {ex.Message}", "danger");
         }
         finally { _saving = false; }
     }
@@ -403,7 +578,7 @@ else
     {
         if (string.IsNullOrWhiteSpace(f.DeviceId))  return "Cihaz ID boş olamaz.";
         if (string.IsNullOrWhiteSpace(f.Metric))    return "Metrik boş olamaz.";
-        if (f.Operator   is not (">" or ">=" or "<" or "<=" or "=="))                   return "Geçersiz operatör.";
+        if (f.SensorGroup is null && f.Operator is not (">" or ">=" or "<" or "<=" or "=="))                   return "Geçersiz operatör.";
         if (f.Severity   is not ("info" or "warning" or "critical"))                     return "Geçersiz önem derecesi.";
         if (f.DataSource is not ("timeseries" or "video" or "lidar" or "media" or "*")) return "Geçersiz veri kaynağı.";
         return null;

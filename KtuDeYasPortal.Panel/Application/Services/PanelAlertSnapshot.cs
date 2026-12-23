@@ -7,7 +7,7 @@ using KtuDeYasPortal.Panel.Infrastructure.Persistence;
 namespace KtuDeYasPortal.Panel.Application.Services;
 
 public sealed record MonitoredSensor(Guid SiteId, string SiteName, Sensor Sensor, SensorDataPoint? Reading);
-public sealed record SensorIssue(Guid SiteId, string SiteName, Sensor Sensor, string Status);
+public sealed record SensorIssue(Guid SiteId, string SiteName, Sensor Sensor, string Status, string? Reason);
 
 public sealed record PanelAlertSnapshot(IReadOnlyList<MonitoredSensor> Sensors, IReadOnlyList<AlertRuleDto> Rules, bool Partial)
 {
@@ -22,9 +22,9 @@ public sealed record PanelAlertSnapshot(IReadOnlyList<MonitoredSensor> Sensors, 
         {
             var (status, _) = PanelSensorHealth.Evaluate(sensor, siteId, reading,
                 live.GetLatestForStructure(sensor.DeviceId, siteId),
-                active[(sensor.DeviceId, sensor.LocationId)], Rules, now, thresholdsOnly);
+                active[(sensor.DeviceId, sensor.LocationId)], Rules, now, thresholdsOnly, out var reason);
             if (status is "critical" or "warning")
-                issues.Add(new(siteId, siteName, sensor, status));
+                issues.Add(new(siteId, siteName, sensor, status, reason));
         }
         return issues.OrderByDescending(i => i.Status == "critical").ThenBy(i => i.SiteName)
             .ThenBy(i => i.Sensor.EffectiveDisplayName).ToList();

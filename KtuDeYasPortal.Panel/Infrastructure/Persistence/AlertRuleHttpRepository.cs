@@ -57,6 +57,7 @@ public class AlertRuleHttpRepository
 
 public class AlertRuleDto
 {
+    public DeYas.Contracts.SensorAlarmGroup? SensorGroup { get; set; }
     public Guid? StructureId { get; set; }
     public string? SensorType { get; set; }
     public Guid     Id         { get; set; }

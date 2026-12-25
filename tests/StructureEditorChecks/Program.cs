@@ -180,4 +180,5 @@ Check(notifications.FieldAlertCount == 1, "Late closure cannot hide a newer aler
 notifications.ResolveIfUnchanged(newer);
 Check(notifications.FieldAlertCount == 0, "Confirmed closure removes an active badge entry");
 LiveFlowChecks.Run(Check);
+await DeploymentZipChecks.RunAsync();
 Console.WriteLine($"{checks} structure editor checks passed.");

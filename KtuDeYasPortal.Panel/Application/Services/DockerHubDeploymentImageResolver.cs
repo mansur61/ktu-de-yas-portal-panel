@@ -26,22 +26,44 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
             ["PORTAL_IMAGE"] = "ktu-deyas-portal"
         };
 
-    public async Task<IReadOnlyDictionary<string, string>> ResolveLatestAsync(bool includeSharedServices = true, CancellationToken cancellationToken = default)
-    {
-        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not ("SENSOR_INGESTION_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE"));
-        var resolutions = await Task.WhenAll(repositories.Select(async image =>
-            (EnvironmentKey: image.Key, Image: await ResolveImageAsync(image.Value, cancellationToken))));
+    private const string Prefix = "dsi-";
 
-        return resolutions.ToDictionary(
-            resolution => resolution.EnvironmentKey,
-            resolution => resolution.Image,
-            StringComparer.Ordinal);
+    public sealed record Result(IReadOnlyDictionary<string, string> Images, bool UsedTemplate);
+
+    public async Task<Result> ResolveLatestAsync(bool includeSharedServices = true, CancellationToken cancellationToken = default)
+    {
+        var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not
+            ("SENSOR_INGESTION_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE")).ToArray();
+        try
+        {
+            var resolutions = await Task.WhenAll(repositories.Select(async image =>
+                (image.Key, Image: await ResolveImageAsync(image.Value, cancellationToken))));
+            return new(resolutions.ToDictionary(x => x.Key, x => x.Image, StringComparer.Ordinal), false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested &&
+            ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            // Keep one coherent release if Hub metadata is temporarily unavailable.
+            var path = Path.Combine(AppContext.BaseDirectory, "DeploymentTemplates", "saha-deployment", ".env.template");
+            var pinned = File.ReadLines(path).Where(line => line.Contains("_IMAGE="))
+                .Select(line => line.Split('=', 2)).ToDictionary(parts => parts[0], parts => parts[1]);
+            var images = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (key, repository) in repositories)
+            {
+                var prefix = $"{Namespace}/{repository}:{Prefix}";
+                if (!pinned.TryGetValue(key, out var image) || !image.StartsWith(prefix, StringComparison.Ordinal)
+                    || !System.Text.RegularExpressions.Regex.IsMatch(image[prefix.Length..], @"^[0-9][A-Za-z0-9_.-]*$"))
+                    throw new InvalidDataException($"Kurulum şablonunda {key} için geçerli sürüm yok.");
+                images.Add(key, image);
+            }
+            return new(images, true);
+        }
     }
 
     private async Task<string> ResolveImageAsync(string repository, CancellationToken cancellationToken)
     {
-        var client = clients.CreateClient("docker-hub");
-        const string prefix = "dsi-";
+        using var client = clients.CreateClient("docker-hub");
+        const string prefix = Prefix;
         for (var page = 1; ; page++)
         {
             using var response = await client.GetAsync(

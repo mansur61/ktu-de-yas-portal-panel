@@ -2981,21 +2981,26 @@
         structure.Name = _setupName.Trim();
         structure.NodeRedUrl = BuildNodeRedPublicUrl();
         structure.EdgeApiUrl = BuildDeploymentPublicUrl(_newEdgeApiUrl, _samePcEdgePort);
-        IReadOnlyDictionary<string, string> latestImages;
-        try
-        {
-            latestImages = await DeploymentImages.ResolveLatestAsync(includeSharedServices: !_samePcDeployment);
-        }
-        catch (Exception ex)
-        {
-            _saveError = $"Docker Hub'dan güncel saha imajları alınamadı; eski imajlarla paket oluşturulmadı. Bağlantıyı kontrol edip tekrar deneyin. {ex.Message}";
-            return;
-        }
+        var release = await DeploymentImages.ResolveLatestAsync(includeSharedServices: !_samePcDeployment);
+        var package = BuildDeploymentPackage(structure, release.Images);
+        var base64 = Convert.ToBase64String(package);
+        await JS.InvokeVoidAsync("panelDownloadBase64",
+            $"saha-deployment-{_createdStructureId:N}.zip", "application/zip", base64);
+        _packageDownloaded = true;
+        _setupNotice = "Kurulum ZIP paketi hazırlandı ve tarayıcıya gönderildi. Sahaya kurulduğu veya veri geldiği henüz doğrulanmadı. Paket içindeki ONCE_BUNU_OKUYUN.md ile devam edin.";
+        if (release.UsedTemplate)
+            _setupNotice += " Docker Hub yanıt vermediği için panelin kurulum şablonundaki sürümler kullanıldı.";
+        if (string.IsNullOrWhiteSpace(_deploymentSecrets["DEYAS_JWT_SIGNING_KEY"]))
+            _setupNotice += " Başlatmadan önce .env dosyasına merkezdeki DEYAS_JWT_SIGNING_KEY değerini girin.";
+        _simulationStatusMessage = _setupNotice;
+    }
 
+    private byte[] BuildDeploymentPackage(Structure structure, IReadOnlyDictionary<string, string> latestImages)
+    {
         var edgeConfig = BuildEdgeConfigJson(structure);
         var sensorIdMap = BuildSensorIdMap(structure.Sensors);
         var environment = BuildSiteEnvironmentEnv(sensorIdMap, latestImages);
-        await using var output = new MemoryStream();
+        using var output = new MemoryStream();
         using (var archive = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create, true))
         {
             AddDeploymentTemplateEntry(archive, "docker-compose.structure.yml");
@@ -3037,12 +3042,7 @@
             }
         }
 
-        var base64 = Convert.ToBase64String(output.ToArray());
-        await JS.InvokeVoidAsync("panelDownloadBase64",
-            $"saha-deployment-{_createdStructureId:N}.zip", "application/zip", base64);
-        _packageDownloaded = true;
-        _setupNotice = "Kurulum ZIP paketi hazırlandı ve tarayıcıya gönderildi. Sahaya kurulduğu veya veri geldiği henüz doğrulanmadı. Paket içindeki ONCE_BUNU_OKUYUN.md ile devam edin.";
-        _simulationStatusMessage = _setupNotice;
+        return output.ToArray();
     }
 
     private string BuildCameraGuide() =>

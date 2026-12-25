@@ -541,8 +541,11 @@ else
     private PeriodicTimer?           _tick;
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
+    private string _grafanaRefresh = DeYas.Contracts.WaveformScale.DefaultRefresh;
+
     protected override async Task OnInitializedAsync()
     {
+        _grafanaRefresh = await DeYas.DigitalTwin.GrafanaRefreshSettings.ReadAsync(Clients);
         await LoadStructuresAsync();
 
         _cts  = new CancellationTokenSource();
@@ -697,7 +700,7 @@ else
             metricVar: isSamples ? "samples" : _grafanaMetric,
             deviceVar: _grafanaDevice,
             structureId: _selectedStructureId.ToString(),
-            timeRange: _selectedRange);
+            timeRange: _selectedRange, refresh: _grafanaRefresh);
     }
 
     private void CloseGrafana()

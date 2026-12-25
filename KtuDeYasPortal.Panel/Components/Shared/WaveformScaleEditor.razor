@@ -13,12 +13,29 @@
     <div class="d-flex gap-2">
         <input id="minimum-span" type="number" class="form-control w-auto" min="0" step="any"
                aria-describedby="span-help" @bind="_span" disabled="@(!_loaded || _busy)" />
-        <button type="button" class="btn btn-primary" disabled="@(!_loaded || _busy)" @onclick="Save">Kaydet</button>
     </div>
-    <span role="status">@_message</span>
 </section>
+<section class="card card-body mb-3">
+    <h2 class="h5">Grafana otomatik yenileme</h2>
+    <p id="refresh-help">Panel ve portalda sensör grafiklerinin veritabanından ne sıklıkla güncelleneceğini seçin.
+        30 saniye, grafiği güncel tutarken 10 saniyeye göre üçte bir sıklıkta sorgu gönderir.
+        Canlı MQTT akışı ve kayıt sıklığı değişmez. Sabit tarih aralıkları otomatik yenilenmez.</p>
+    <label class="mb-1" for="grafana-refresh">Yenileme süresi</label>
+    <select id="grafana-refresh" class="form-select w-auto" aria-describedby="refresh-help"
+            @bind="_refresh" disabled="@(!_loaded || _busy)">
+        <option value="10s">10 saniye</option>
+        <option value="30s">30 saniye (varsayılan)</option>
+        <option value="1m">1 dakika</option>
+        <option value="5m">5 dakika</option>
+    </select>
+</section>
+<div class="d-flex align-items-center gap-2">
+    <button type="button" class="btn btn-primary" disabled="@(!_loaded || _busy)" @onclick="Save">Kaydet</button>
+    <span role="status">@_message</span>
+</div>
 
 @code {
+    private string _refresh = WaveformScale.DefaultRefresh;
     private double? _span;
     private bool _loaded, _busy;
     private string? _message;
@@ -29,10 +46,12 @@
         try
         {
             using var client = Clients.CreateClient("timeseries-api");
-            _span = (await client.GetFromJsonAsync<WaveformScale>(Endpoint))?.MinimumSpanG;
+            var settings = await client.GetFromJsonAsync<WaveformScale>(Endpoint);
+            _span = settings?.MinimumSpanG;
+            _refresh = WaveformScale.ResolveRefresh(settings?.GrafanaRefresh);
             _loaded = _span.HasValue;
         }
-        catch (HttpRequestException) { _message = "Grafik ayarı yüklenemedi."; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { _message = "Grafik ayarı yüklenemedi."; }
     }
 
     private async Task Save()
@@ -47,10 +66,10 @@
         try
         {
             using var client = Clients.CreateClient("timeseries-api");
-            using var response = await client.PutAsJsonAsync(Endpoint, new WaveformScale(span));
-            _message = response.IsSuccessStatusCode ? "Grafik ayarı kaydedildi." : "Grafik ayarı kaydedilemedi.";
+            using var response = await client.PutAsJsonAsync(Endpoint, new WaveformScale(span) { GrafanaRefresh = _refresh });
+            _message = response.IsSuccessStatusCode ? "Grafik ayarları kaydedildi. Yeni süreyi görmek için açık grafik sayfalarını yenileyin." : "Grafik ayarı kaydedilemedi.";
         }
-        catch (HttpRequestException) { _message = "Grafik ayarı kaydedilemedi."; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException) { _message = "Grafik ayarı kaydedilemedi."; }
         finally { _busy = false; }
     }
 }

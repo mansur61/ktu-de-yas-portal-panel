@@ -1,0 +1,117 @@
+@page "/session-settings"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy = "platform.admin")]
+@using DeYas.Contracts.Authorization
+@using KtuDeYasPortal.Panel.Components.Shared
+@using System.Net.Http.Json
+@inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients Clients
+
+<PageTitle>Oturum ve Güvenlik</PageTitle>
+<SettingsNavigation />
+<section class="settings-page-content">
+    <div class="card p-4 shadow-sm">
+        <h1 class="h4">Oturum ve Güvenlik</h1>
+        <p class="text-muted">Bu ayarlar tüm portal kullanıcıları için geçerlidir. Açık oturumlar yeni süreleri 15 saniye içinde kontrol eder.</p>
+        @if (message != null)
+        {
+            <div role="alert" class="alert @(failed ? "alert-danger" : "alert-success")">@message</div>
+        }
+        @if (current != null)
+        {
+            <fieldset disabled="@busy">
+                <legend class="h6 mt-2">Portal oturumu</legend>
+                <div class="row g-3 mb-4">
+                    <label class="col-md-6">Hareketsizlik süresi (dakika)
+                        <input class="form-control mt-1" type="number" min="1" max="120" @bind="idle" />
+                        <span class="form-text">1–120 dakika. Canlı veri ve grafik yenilemeleri süreyi uzatmaz.</span>
+                    </label>
+                    <label class="col-md-6">Kapanmadan önce uyarı (saniye)
+                        <input class="form-control mt-1" type="number" min="0" max="@MaxWarning" @bind="warning" />
+                        <span class="form-text">Uyarıyı kapatmak için 0 girin. En fazla @MaxWarning saniye.</span>
+                    </label>
+                </div>
+                <legend class="h6">Hatalı girişler</legend>
+                <div class="row g-3 mb-4">
+                    <label class="col-md-6">Hatalı giriş denemesi sınırı
+                        <input class="form-control mt-1" type="number" min="1" max="100" @bind="attempts" />
+                        <span class="form-text">1–100 deneme. Başarılı giriş sayacı sıfırlar.</span>
+                    </label>
+                    <label class="col-md-6">Hesap kilitleme süresi (dakika)
+                        <input class="form-control mt-1" type="number" min="1" max="1440" @bind="minutes" />
+                        <span class="form-text">1–1440 dakika. Mevcut kilitler önceki sürelerinde sona erer.</span>
+                    </label>
+                </div>
+                @if (!Draft.Valid())
+                {
+                    <p class="text-danger" role="alert">Değerleri belirtilen aralıklarda girin. Uyarı süresi hareketsizlik süresinden kısa olmalıdır.</p>
+                }
+                <button class="btn btn-primary" disabled="@(!Draft.Valid() || current == Draft)" @onclick="Confirm">Değişiklikleri kaydet</button>
+                <button class="btn btn-outline-secondary ms-2" @onclick="Load">Yenile</button>
+            </fieldset>
+        }
+        else if (!busy)
+        {
+            <div><button class="btn btn-outline-secondary" @onclick="Load">Tekrar dene</button></div>
+        }
+        else { <p>Ayarlar yükleniyor…</p> }
+    </div>
+</section>
+<AlarmApproval @ref="approval" />
+
+@code {
+    private const string Route = "api/auth/session-settings";
+    private AlarmApproval approval = default!;
+    private SessionSecuritySettings? current;
+    private int idle, warning, attempts, minutes;
+    private bool busy, failed;
+    private string? message;
+    private int MaxWarning => Math.Clamp(idle, 1, 120) * 60 - 1;
+    private SessionSecuritySettings Draft => new(idle, attempts, minutes, warning);
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Load()
+    {
+        busy = true;
+        message = null;
+        try
+        {
+            using var client = Clients.CreateClient("auth-api");
+            current = await client.GetFromJsonAsync<SessionSecuritySettings>(Route) ?? throw new InvalidOperationException();
+            (idle, attempts, minutes, warning) = current;
+        }
+        catch
+        {
+            current = null;
+            failed = true;
+            message = "Ayarlar yüklenemedi. Kimlik servisini ve veritabanı güncellemesini kontrol edin.";
+        }
+        finally { busy = false; }
+    }
+
+    private void Confirm()
+    {
+        var draft = Draft;
+        if (!draft.Valid() || draft == current || busy) return;
+        approval.Open("Oturum ve güvenlik ayarlarını kaydet", async data =>
+        {
+            busy = true;
+            try
+            {
+                using var client = Clients.CreateClient("auth-api");
+                client.DefaultRequestHeaders.Add("X-Change-Reason", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(data.Reason)));
+                using var response = await client.PutAsJsonAsync(Route, draft);
+                response.EnsureSuccessStatusCode();
+                current = draft;
+                failed = false;
+                message = "Oturum ve güvenlik ayarları kaydedildi.";
+            }
+            catch
+            {
+                failed = true;
+                message = "Kayıt doğrulanamadı. Ayarları yenileyip kontrol edin.";
+            }
+            finally { busy = false; StateHasChanged(); }
+        });
+    }
+}

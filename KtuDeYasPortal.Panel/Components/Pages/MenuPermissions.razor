@@ -6,6 +6,8 @@
 @using DeYas.Contracts.Authorization
 @inject KtuDeYasPortal.Panel.Infrastructure.Persistence.PanelApiClients HttpFactory
 @inject ILogger<MenuPermissions> Logger
+@using KtuDeYasPortal.Panel.Infrastructure.Persistence
+<KtuDeYasPortal.Panel.Components.Shared.AlarmApproval @ref="_approval" />
 
 <KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
 <div class="settings-page-content">
@@ -19,8 +21,8 @@
     </div>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_message)) { <div class="alert alert-success py-2">@_message</div> }
-@if (!string.IsNullOrWhiteSpace(_error))   { <div class="alert alert-danger py-2">@_error</div> }
+@if (!string.IsNullOrWhiteSpace(_message)) { <div class="alert alert-success position-fixed top-0 start-50 translate-middle-x mt-3 shadow" style="z-index:1090" role="alert">@_message <button class="btn-close" aria-label="Kapat" @onclick="()=>_message=null"></button></div> }
+@if (!string.IsNullOrWhiteSpace(_error))   { <div class="alert alert-danger position-fixed top-0 start-50 translate-middle-x mt-3 shadow" style="z-index:1090" role="alert">@_error <button class="btn-close" aria-label="Kapat" @onclick="()=>_error=null"></button></div> }
 
 <div class="card shadow-sm">
     <div class="card-header bg-white">
@@ -70,7 +72,7 @@
                 <label class="form-check border rounded p-3 @(string.IsNullOrWhiteSpace(_userId) ? "opacity-50" : "")">
                     <input class="form-check-input" type="checkbox"
                            checked="@_selected.Contains(menu.Key)"
-                           disabled="@(_loadingMenu || _saving || !_permissionsLoaded)"
+                           disabled="@(_loadingMenu || _saving || !_permissionsLoaded || (menu.Key==PortalMenuPermissions.Alerts && _users.Any(u=>u.UserId==_userId && u.Role=="monitoring.level1")))"
                            @onchange="() => Toggle(menu.Key)" />
                     <span class="form-check-label">
                         <strong class="d-block">@menu.Label</strong>
@@ -80,7 +82,7 @@
             }
         </div>
 
-        <button class="btn btn-primary mt-3" @onclick="SaveAsync"
+        <button class="btn btn-primary mt-3" @onclick="Confirm"
                 disabled="@(_saving || !_permissionsLoaded || _loadingMenu)">
             @if (_saving) { <span class="spinner-border spinner-border-sm me-1"></span> }
             <span class="bi bi-floppy me-1"></span>Menü Yetkilerini Kaydet
@@ -97,7 +99,8 @@
         (PortalMenuPermissions.Structures,  "Baraj izleme",    "Baraj listesini ve detaylarını açar."),
         (PortalMenuPermissions.Sensors,     "Sensör izleme",   "Sensör ekranını açar."),
         (PortalMenuPermissions.Dashboard,   "Zaman serisi",    "Baraj bazlı zaman serisi ekranını açar."),
-        (PortalMenuPermissions.Alerts,      "Alertler",        "Alert kuralları ve akışını açar."),
+        (PortalMenuPermissions.Alerts,      "Alarmlar ve İncelemeler", "Genel Müdür için her zaman açıktır."),
+        (PortalMenuPermissions.Reports, "Raporlar", "Portalda Raporlar menüsünü açar. Rapor hazırlama ve alarm işlemleri için ayrıca görev yetkisi gerekir."),
         (PortalMenuPermissions.Media,       "Görüntüleme",     "Video ve medya ekranlarını açar."),
         (PortalMenuPermissions.Historical,  "Geçmiş veriler",  "Geçmiş veri ekranını açar."),
         (PortalMenuPermissions.DigitalTwin, "Dijital İkiz",    "Dijital ikizi açar. Görünecek barajlar için ayrıca baraj izleme yetkisi verin."),
@@ -141,6 +144,7 @@
 
     private async Task LoadMenuAsync()
     {
+        _message = null;
         _permissionsLoaded = false;
         _selected.Clear();
         if (string.IsNullOrWhiteSpace(_userId)) return;
@@ -169,7 +173,9 @@
         if (!_selected.Add(permission)) _selected.Remove(permission);
     }
 
-    private async Task SaveAsync()
+    private KtuDeYasPortal.Panel.Components.Shared.AlarmApproval _approval = default!;
+    private void Confirm()=>_approval.Open("Menü izinlerini kaydet",SaveAsync);
+    private async Task SaveAsync(AlarmApprovalData approval)
     {
         if (string.IsNullOrWhiteSpace(_userId)) return;
         _saving = true;
@@ -177,11 +183,13 @@
         _error = null;
         try
         {
-            var response = await AuthApi.PutAsJsonAsync("api/auth/menu-permissions",
+            using var client=HttpFactory.CreateClient("auth-api");
+            client.DefaultRequestHeaders.Add("X-Change-Reason",Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(approval.Reason)));
+            using var response = await client.PutAsJsonAsync("api/auth/menu-permissions",
                 new UpdateMenuPermissionsRequest(_userId, _selected.ToArray()));
             if (!response.IsSuccessStatusCode)
             {
-                _error = await response.Content.ReadAsStringAsync();
+                _error = "Menü izinleri kaydedilemedi.";
                 return;
             }
             _message = "Menü yetkileri kaydedildi.";
@@ -194,6 +202,7 @@
         finally
         {
             _saving = false;
+            StateHasChanged();
         }
     }
 

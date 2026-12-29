@@ -13,8 +13,8 @@ using KtuDeYasPortal.Panel.Infrastructure.Persistence;
 using KtuDeYasPortal.Panel.Infrastructure.Realtime;
 
 var builder = WebApplication.CreateBuilder(args);
-if (builder.Environment.IsDevelopment() && builder.Configuration["Panel:TokenPath"] is null)
-    builder.Configuration["Panel:TokenPath"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "deyas", "panel-session", "access-token");
+if (builder.Environment.IsDevelopment() && builder.Configuration["Panel:TokenPath"] is { Length: > 0 } tokenPath && !Path.IsPathRooted(tokenPath))
+    builder.Configuration["Panel:TokenPath"] = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), tokenPath);
 builder.Services.AddScoped<DeYas.DigitalTwin.IDigitalTwinSource, PanelTwinSource>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<PanelApiClients>();
@@ -32,7 +32,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("workspace.access", p => p.RequireAuthenticatedUser().RequireClaim("permission", "platform.admin"));
 });
 builder.Services.AddAuthentication("panel-installation")
-    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions,PanelInstallationAuthentication>("panel-installation",_=>{});
+    .AddScheme<AuthenticationSchemeOptions, PanelInstallationAuthentication>("panel-installation", _ => {});
+builder.Services.AddSingleton<PanelChecks>();
+builder.Services.AddSingleton<DockerVersions>();
+builder.Services.AddSingleton(new SecurityReviewStore(Path.Combine(builder.Configuration["DataProtection:KeysPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "data-protection-keys"), "security-reviews")));
 builder.Services.AddHttpClient("docker-hub", c =>
 {
     c.BaseAddress = new Uri("https://hub.docker.com/");
@@ -152,6 +155,15 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 app.UseAuthentication();
+app.Use(async (ctx, next) =>
+{
+    if (HttpMethods.IsGet(ctx.Request.Method) && ctx.Request.Path == "/")
+    {
+        ctx.Response.Redirect("/structures");
+        return;
+    }
+    await next();
+});
 app.UseAuthorization();
 app.UseAntiforgery();
 app.MapStaticAssets().AllowAnonymous();
@@ -188,5 +200,3 @@ static string GetMediaPreviewContentType(string path) =>
         ".mov"            => "video/quicktime",
         _                 => "application/octet-stream"
     };
-
-public sealed record PanelLoginResponse(string UserId, string UserName, string Role, string[] Permissions, string? Token);

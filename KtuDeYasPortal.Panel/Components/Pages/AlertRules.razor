@@ -1,3 +1,5 @@
+@using KtuDeYasPortal.Panel.Components.Shared
+@using KtuDeYasPortal.Panel.Infrastructure.Persistence
 @using DeYas.Contracts
 @page "/alert-rules"
 @inject KtuDeYasPortal.Panel.Domain.Interfaces.IStructureRepository Structures
@@ -95,12 +97,13 @@ else
                             </span>
                         </td>
                         <td>
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox"
-                                       checked="@rule.IsActive"
-                                       @onchange="() => ToggleAsync(rule)"
-                                       title="@(rule.IsActive ? "Pasife al" : "Aktive et")" />
-                            </div>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OpenEdit(rule)">
+                                @(rule.IsActive ? "Aktif" : "Pasif")
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => Silence(rule)">
+                                @(_silences.TryGetValue(rule.Id, out var until) && until > DateTime.UtcNow
+                                    ? $"Susturuldu · {until:HH:mm} UTC" : "Bildirimler")
+                            </button>
                         </td>
                         <td class="small text-muted">
                             @rule.UpdatedAt.ToLocalTime().ToString("dd.MM.yy HH:mm")
@@ -313,32 +316,11 @@ else
     <div class="modal-backdrop fade show"></div>
 }
 
-@* ── Silme onayı ──────────────────────────────────────────────────────────── *@
-@if (_deleteTarget is not null)
-{
-    <div class="modal fade show d-block" tabindex="-1" @onclick="CancelDelete">
-        <div class="modal-dialog modal-sm" @onclick:stopPropagation="true">
-            <div class="modal-content">
-                <div class="modal-header bg-danger text-white">
-                    <h6 class="modal-title mb-0">Kuralı Sil</h6>
-                    <button type="button" class="btn-close btn-close-white" @onclick="CancelDelete"></button>
-                </div>
-                <div class="modal-body small">
-                    <strong>@(_deleteTarget.SensorGroup is { } target ? string.Join(", ", target.Members.Select(m => m.DeviceId)) : _deleteTarget.DeviceId)</strong> — @_deleteTarget.Metric
-                    <br />Bu kural kalıcı olarak silinecek ve Flink broadcast state'den kaldırılacak.
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-secondary btn-sm" @onclick="CancelDelete">İptal</button>
-                    <button class="btn btn-danger btn-sm" @onclick="DeleteConfirmedAsync">Sil</button>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="modal-backdrop fade show"></div>
-}
-
 </div>
+<AlarmApproval @ref="_approval" />
 @code {
+    private AlarmApproval _approval = default!;
+    private Dictionary<Guid, DateTime> _silences = [];
     private string _mode = "any";
     private int? _windowSeconds = 1;
     private bool Grouped => _selected.Count > 1 && _form.DataSource == "timeseries" && _form.StructureId.HasValue;
@@ -387,7 +369,7 @@ else
     private string? _message;
     private string  _messageClass = "success";
     private string? _formError;
-    private AlertRuleDto? _deleteTarget;
+
 
     private AlertRuleDto _form = new();
 
@@ -396,7 +378,12 @@ else
     private async Task LoadAsync()
     {
         _loading = true;
-        try { _rules = await Repo.GetAllAsync(); _structures = await Structures.GetAllWithSensorsAsync(); }
+        try
+        {
+            _rules = await Repo.GetAllAsync();
+            _structures = await Structures.GetAllWithSensorsAsync();
+            _silences = await Repo.SilencesAsync();
+        }
         catch { ShowMessage("Kurallar yüklenemedi.", "danger"); }
         finally { _loading = false; }
     }
@@ -484,7 +471,7 @@ else
         _formError = null;
     }
 
-    private async Task SaveAsync()
+    private void SaveAsync()
     {
         if (_saving) return;
         if (_selected.Count == 0) { _formError = "En az bir cihaz veya Tümü seçin."; return; }
@@ -524,55 +511,53 @@ else
             if (_formError is not null) return;
         }
 
+        _approval.Open($"Kural kaydı · {rules.Count} işlem", approval => ApplyAsync(rules, approval));
+    }
+
+    private async Task ApplyAsync(List<AlertRuleDto> rules, AlarmApprovalData approval)
+    {
         _saving = true;
         var saved = 0;
         try
         {
             foreach (var rule in rules)
             {
-                if (saved == 0 && _editId.HasValue) await Repo.UpdateAsync(_editId.Value, rule);
-                else await Repo.CreateAsync(rule);
+                await Repo.SaveAsync(saved == 0 ? _editId : null, rule, approval);
                 saved++;
             }
             _showForm = false;
             ShowMessage($"{saved} kural kaydedildi.");
             await LoadAsync();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             _showForm = false;
             await LoadAsync();
-            ShowMessage($"{rules.Count} kuraldan {saved} tanesi onaylandı. {rules[saved].DeviceId} için işlem doğrulanamadı. Tekrar denemeden önce listeyi kontrol edin. {ex.Message}", "danger");
+            ShowMessage($"{rules.Count} kuraldan {saved} tanesi onaylandı. Tekrar denemeden önce listeyi kontrol edin.", "danger");
         }
-        finally { _saving = false; }
+        finally { _saving = false; StateHasChanged(); }
     }
 
-    private async Task ToggleAsync(AlertRuleDto rule)
-    {
-        try
+    private void ConfirmDelete(AlertRuleDto rule) =>
+        _approval.Open($"Kuralı sil · {RuleLabel(rule)}", async approval =>
         {
-            await Repo.ToggleAsync(rule.Id);
-            ShowMessage($"{rule.DeviceId}/{rule.Metric} kuralı {(rule.IsActive ? "pasife" : "aktive")} alındı.");
+            await Repo.DeleteAsync(rule.Id, approval);
+            ShowMessage("Kural silindi.");
             await LoadAsync();
-        }
-        catch { ShowMessage("Toggle işlemi başarısız.", "danger"); }
-    }
+            StateHasChanged();
+        });
 
-    private void ConfirmDelete(AlertRuleDto rule) => _deleteTarget = rule;
-    private void CancelDelete()                   => _deleteTarget = null;
-
-    private async Task DeleteConfirmedAsync()
-    {
-        if (_deleteTarget is null) return;
-        try
+    private void Silence(AlertRuleDto rule) =>
+        _approval.Open($"Dış bildirimler · {RuleLabel(rule)}", async approval =>
         {
-            await Repo.DeleteAsync(_deleteTarget.Id);
-            ShowMessage($"Kural silindi: {_deleteTarget.DeviceId}/{_deleteTarget.Metric}");
-            _deleteTarget = null;
+            await Repo.SilenceAsync(rule.Id, approval);
+            ShowMessage(approval.Minutes == 0 ? "Bildirimler yeniden açıldı." : $"Bildirimler {approval.Minutes} dakika susturuldu.");
             await LoadAsync();
-        }
-        catch { ShowMessage("Silme işlemi başarısız.", "danger"); }
-    }
+            StateHasChanged();
+        }, true);
+
+    private static string RuleLabel(AlertRuleDto rule) =>
+        (rule.SensorGroup is { } group ? string.Join(", ", group.Members.Select(m => m.DeviceId)) : rule.DeviceId) + " · " + rule.Metric;
 
     private static string? Validate(AlertRuleDto f)
     {

@@ -5,7 +5,7 @@
 <Router AppAssembly="typeof(Program).Assembly">
     <Found Context="routeData">
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
-            <NotAuthorized><p>Bu sayfa için oturum veya yetki gerekiyor. <a href="/login">Giriş yap</a></p></NotAuthorized>
+            <NotAuthorized><p>Bu sayfaya erişim izni yok.</p></NotAuthorized>
         </AuthorizeRouteView>
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>

@@ -1,6 +1,14 @@
 window.panelDownloadBase64 = function (fileName, contentType, base64) {
     const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
-    const blob = new Blob([bytes], { type: contentType });
+    downloadPanelBlob(fileName, new Blob([bytes], { type: contentType }));
+};
+
+window.panelDownloadZip = async function (fileName, stream) {
+    const data = await stream.arrayBuffer();
+    downloadPanelBlob(fileName, new Blob([data], { type: "application/zip" }));
+};
+
+function downloadPanelBlob(fileName, blob) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;

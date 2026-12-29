@@ -1,3 +1,6 @@
+@using KtuDeYasPortal.Panel.Components.Shared
+@using KtuDeYasPortal.Panel.Infrastructure.Persistence
+@inject AlertRuleHttpRepository Operations
 @page "/alert-feed"
 @page "/field-alerts"
 @rendermode InteractiveServer
@@ -177,6 +180,10 @@
                     <span>@item.Message</span> <code>@item.DeviceId</code>
                     <small>@item.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</small>
                     <span class="ms-auto">@(item.State switch { "Resolved" => "Normale döndü", "Closed" => "Kapatıldı", "Active" => "Aktif", _ => "" })</span>
+                    @if (item.Id != Guid.Empty && item.State is "Active" or "Instant")
+                    {
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => CloseAlarm(item)">Alarmı kapat</button>
+                    }
                     <span class="badge @(item.IsEscalated ? "bg-success" : "bg-secondary")">@(item.IsEscalated ? "İletildi" : "Bekliyor")</span>
                 </div>
             }
@@ -184,10 +191,26 @@
     }
 </section>
 
+@if (_closedNotice)
+{
+    <div class="alert alert-success position-fixed top-0 start-50 translate-middle-x mt-3 shadow" style="z-index:1090" role="status">Alarm kapatıldı. <button class="btn-close" aria-label="Kapat" @onclick="()=>_closedNotice=false"></button></div>
+}
+<AlarmApproval @ref="_approval" />
 @code {
+    private bool _closedNotice;
+    private AlarmApproval _approval = default!;
+    private void CloseAlarm(HistoryRow item) =>
+        _approval.Open($"Alarmı kapat · {item.DeviceId} · {item.CreatedAt:u}", async approval =>
+        {
+            await Operations.CloseAsync(item.Id, approval);
+            _closedNotice=true;
+            await LoadHistoryAsync(_stop.Token);
+            StateHasChanged();
+        });
+
     private enum FeedTab { Active, Threshold, History }
     private FeedTab _tab;
-    private sealed record HistoryRow(Guid? StructureId, string DeviceId, string Severity, string Message,
+    private sealed record HistoryRow(Guid Id, Guid? StructureId, string DeviceId, string Severity, string Message,
         DateTime CreatedAt, bool IsEscalated, string? State);
     private List<HistoryRow>? _history;
     private bool _historyFailed;

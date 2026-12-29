@@ -52,3 +52,6 @@ Desktop.ini
 **/.cache/
 **/.cache
 *.cache
+
+# Local panel sessions and confidential test evidence
+**/data-protection-keys/

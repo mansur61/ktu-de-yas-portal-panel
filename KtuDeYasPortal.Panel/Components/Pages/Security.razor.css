@@ -1,0 +1,49 @@
+.security-checks {
+    --bs-list-group-active-bg: #fff;
+    --bs-list-group-active-color: var(--dy-green);
+    --bs-list-group-active-border-color: transparent;
+    --bs-list-group-action-color: #3f614b;
+    --bs-list-group-action-hover-color: var(--dy-green);
+    --bs-list-group-action-hover-bg: #f4f6f0;
+    --bs-list-group-action-active-bg: #fff;
+    --bs-list-group-action-active-color: var(--dy-green);
+    background: #eaf0e2;
+    border: 1px solid #d5e0cc;
+    border-radius: 10px;
+    padding: 6px 8px;
+    gap: 4px;
+}
+
+.security-checks .list-group-item {
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: #3f614b;
+}
+
+.security-checks .list-group-item:hover {
+    background: #f4f6f0;
+    color: var(--dy-green);
+}
+
+.security-checks .list-group-item.active,
+.security-checks .list-group-item:active {
+    background: white;
+    color: var(--dy-green);
+    font-weight: 700;
+    box-shadow: 0 1px 5px #0002;
+}
+
+.security-checks .list-group-item:focus-visible {
+    outline: 2px solid var(--dy-green);
+    outline-offset: -2px;
+}
+
+.form-select:focus, .form-control:focus {
+    border-color: var(--dy-green);
+    box-shadow: 0 0 0 .2rem rgb(23 94 80 / 18%);
+}
+
+input[type="checkbox"] {
+    accent-color: var(--dy-green);
+}

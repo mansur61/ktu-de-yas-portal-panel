@@ -1,0 +1,232 @@
+@page "/security"
+@rendermode InteractiveServer
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Policy="platform.admin")]
+@using KtuDeYasPortal.Panel.Infrastructure.Persistence
+@inject SecurityReviewStore Store
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider Auth
+<PageTitle>Güvenlik testleri</PageTitle>
+<KtuDeYasPortal.Panel.Components.Shared.SettingsNavigation />
+<section class="card p-4 shadow-sm">
+<h1 class="h3">OWASP Top 10 · 2025</h1>
+@inject PanelChecks Runner
+@inject DockerVersions Inventory
+@inject IJSRuntime JS
+<p>Servisi ve imaj sürümünü seçin. Her servis için değerlendirmeler ayrı tutulur.</p>
+<fieldset disabled="@busy">
+<div class="d-flex gap-2 align-items-end mb-2">
+<label class="flex-grow-1" style="min-width:0">Servis ve sürüm
+<select class="form-select" @bind="version" @bind:after="Load">
+<option value="@PanelChecks.Version">Çalışan panel · @PanelChecks.Version</option>
+@foreach(var group in docker.GroupBy(x=>x.Group)){
+    <optgroup label="@group.Key">
+    @foreach(var item in group){
+        <option value="@item.Key">@item.Service · @item.Image</option>
+    }
+    </optgroup>
+}
+@if(showArchive && archives.Length>0){
+    <optgroup label="Arşiv">
+    @foreach(var v in archives){<option value="@v">@v</option>}
+    </optgroup>
+}
+</select></label>
+<button type="button" class="btn btn-outline-secondary text-nowrap" @onclick="ReloadVersions">Listeyi yenile</button>
+</div>
+<div class="d-flex flex-wrap justify-content-between gap-2 small text-muted mb-3">
+    <span>@(!live ? "Canlı Docker listesi alınamadı." : docker.Length==0 ? "Çalışan Docker servisi yok." : "Yalnızca son yenilemede çalışan servisler gösteriliyor.")</span>
+    @if(archives.Length>0){
+        <label><input type="checkbox" @bind="showArchive" @bind:after="Load" /> Geçmiş testleri listeye ekle</label>
+    }
+</div>
+@if(version==PanelChecks.Version){
+<p>Otomatik kontroller çalışan paneli kapsar. Sonuçlar otomatik kaydedilir.</p>
+}else if(SelectedService is {} service){
+<p class="text-break"><strong>@service.Group · @service.Service</strong> · @service.Image</p>
+<p>Bu servis için bir başlık seçip harici test raporunu kaydedebilirsiniz. Panel kontrolleri bu imajı sınamaz.</p>
+}
+<div class="row g-3 align-items-end mb-3">
+<label class="col-lg-4">Test kapsamı
+<select class="form-select" @bind="scope" @bind:after="Pick">
+@if(version==PanelChecks.Version){<option value="all">Tüm başlıklar (A01–A10)</option>}
+@foreach(var c in PanelChecks.Catalog){<option value="@c.Id">@c.Id · @c.Title</option>}
+</select></label>
+@if(version==PanelChecks.Version){<div class="col-lg-3"><button class="btn btn-success w-100" disabled="@(!ready)" @onclick="Run">@(busy?"İşleniyor…":"Test et")</button></div>}
+</div>
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <button type="button" class="btn btn-outline-success" disabled="@(!ready || runs.Length==0)"
+            @onclick="()=>DownloadZip(null)">Sürüm arşivini indir (.zip)</button>
+    <small class="text-muted">Seçili sürümdeki tüm testler · @runs.Length kayıt</small>
+</div>
+@if(archives.Contains(version)){<p>Bu sürüm arşivde. Otomatik kontrol için çalışan paneli seçin.</p>}
+@if(message!=null){<div class="alert @(failed?"alert-danger":"alert-info")" role="status">@message</div>}
+@if(blocked>0){<div class="alert alert-danger">@blocked başlıkta açık kritik veya yüksek bulgu var. Otomatik kontroller bu bulguları kapatmaz.</div>}
+<div class="row g-4">
+<div class="col-lg-5"><div class="list-group security-checks">
+@foreach(var c in PanelChecks.Catalog){
+    var last=Latest(c.Id);
+    <button type="button" aria-pressed="@(selected==c.Id ? "true" : "false")" class="list-group-item list-group-item-action @(selected==c.Id?"active":"")" @onclick="()=>Choose(c.Id)">
+    <strong>@c.Id</strong> · @c.Title
+    <small class="d-block">@(last?.Checks.Single(x=>x.Id==c.Id).Status??(SelectedService==null?"Henüz çalıştırılmadı":Manual(c.Id)==null?"Harici değerlendirme yok":""))
+    @if(last!=null){<span> · @Stamp(last)</span>}
+    @if(Manual(c.Id) is {} m){<span class="d-block">Harici sonuç · @m.Result</span>}
+    </small></button>
+}
+</div></div>
+<div class="col-lg-7">
+<h2 class="h5">@selected · @Current.Title</h2>
+@if(SelectedService==null){<p>@Current.Detail</p>}
+@if(Latest(selected) is {} latest){
+    <strong>Son kontrol · @latest.Checks.Single(x=>x.Id==selected).Status</strong>
+}
+@if(History.Length>0){
+    <hr/>
+    <label class="w-100">Test geçmişi
+    <select class="form-select" @bind="reportId" @bind:after="RefreshReport">
+    @foreach(var r in History){<option value="@r.Id">@Stamp(r) · @(r.Checks.Length==10?"Tüm başlıklar":r.Checks[0].Id) · @(r.Id.ToString("N")[..6])</option>}
+    </select></label>
+    @if(report is {} run){
+        <div class="my-3">
+        @foreach(var row in run.Checks){
+            <div class="d-flex justify-content-between border-bottom py-1"><span>@row.Id · @row.Title</span>
+            <strong class="@(row.Status=="Kontrol geçti"?"text-success":"text-danger")">@row.Status</strong></div>
+        }
+        </div>
+        <a class="btn btn-success" href="@pdf" download="@($"panel-{run.Id:N}.pdf")">PDF indir</a>
+        @if(run.Checks.Length>1){
+            <button type="button" class="btn btn-outline-success" @onclick="()=>DownloadZip(run)">Bu testi ZIP olarak indir</button>
+        }
+        @if(attached){<span class="ms-2 text-success">PDF doğrulandı ve arşivlendi.</span>}
+        else{
+            <label class="d-block mt-3">Bu testin indirilen PDF’sini arşive yükle
+            <InputFile @key="run.Id" class="form-control mt-1" accept=".pdf" OnChange="Upload"/></label>
+        }
+    }
+}else if(SelectedService==null){<p class="text-muted">Bu başlıkta henüz otomatik kontrol kaydı yok.</p>}
+<details open="@(SelectedService!=null)" class="mt-4 border-top pt-3" @key="@(version+selected)">
+<summary>Harici değerlendirme ve bulgu geçmişi · @selected</summary>
+<p class="mt-2">Yalnızca ayrı bir inceleme raporu varsa doldurun.</p>
+@if(rows.Length>0){<a class="btn btn-outline-secondary" download="owasp-kayitlari.json" href="@Export">Kanıt listesini indir</a>}
+<label class="w-100">Test sonucu<select class="form-select mb-2" @bind="result"><option value="">Sonuç seçin</option>@foreach(var r in SecurityReviewStore.Results){<option>@r</option>}</select></label>
+<label class="w-100">Kanıt ve kapsam<textarea class="form-control" maxlength="1000" rows="3" @bind="evidence" @bind:event="oninput" placeholder="Test ortamı, kapsam, rapor ve bulgu numaraları. Parola veya anahtar eklemeyin."></textarea></label>
+@if(Missing is {} tip){<div class="small text-muted mt-2" role="status">@tip</div>}
+<button class="btn btn-success mt-2" disabled="@(busy || Missing is not null)" @onclick="Save">Sonucu kaydet</button>
+<h3 class="h6 mt-4">Test geçmişi</h3>
+@foreach(var row in rows.Where(x=>x.Category==selected)){
+<div class="border-top py-2 text-break"><strong>@row.Result</strong> · @row.Actor · @row.Utc.ToString("u")<div>@row.Evidence</div></div>}
+</details>
+</div></div>
+</fieldset></section>
+@code {
+    string version=PanelChecks.Version, scope="all", selected="A01", result="", evidence="", pdf="";
+    string? message;
+    bool failed,busy,attached,ready;
+    string[] archives=[];
+    DockerVersion[] docker=[];
+    bool live,showArchive;
+    DockerVersion? SelectedService=>docker.FirstOrDefault(x=>x.Key==version);
+    PanelRun[] runs=[];
+    SecurityReview[] rows=[];
+    PanelRun? report;
+    Guid reportId;
+    private PanelRun[] History=>runs.Where(x=>x.Checks.Any(c=>c.Id==selected)).ToArray();
+    private PanelRun? Latest(string id)=>runs.FirstOrDefault(x=>x.Checks.Any(c=>c.Id==id));
+    private SecurityReview? Manual(string id)=>rows.FirstOrDefault(x=>x.Category==id);
+    private int blocked=>PanelChecks.Catalog.Count(c=>SecurityReviewStore.Blocking(Manual(c.Id)?.Result));
+    private static string Stamp(PanelRun run)=>run.Utc.ToOffset(TimeSpan.FromHours(3)).ToString("dd.MM.yyyy HH:mm:ss")+" TSİ";
+    private (string Id,string Title,string Detail) Current=>PanelChecks.Catalog.Single(c=>c.Id==selected);
+    private string? Missing=>result==""?"Harici raporun sonucunu seçin.":evidence.Trim().Length<5?"Rapor referansını ve kapsamını belirtin.":null;
+    private string Export=>"data:application/json;base64,"+Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(rows));
+    protected override Task OnInitializedAsync()=>ReloadVersions();
+    async Task ReloadVersions(){
+        busy=true;
+        try{
+            (docker,live)=await Inventory.ListAsync();
+            Load();
+        }catch{docker=[];live=false;Load();failed=true;message="Servis listesi alınamadı.";}
+        finally{busy=false;}
+    }
+    void Load(){
+        ready=false;
+        runs=[];rows=[];
+        try{
+            var all=Store.Tests.History();
+            archives=all.Select(x=>x.Version).Concat(Store.Versions()).Except(docker.Select(x=>x.Key)).Where(v=>v!=PanelChecks.Version).ToArray();
+            if(SelectedService==null && (!showArchive || !archives.Contains(version)))version=PanelChecks.Version;
+            if(version!=PanelChecks.Version && scope=="all")scope="A01";
+            rows=Store.Read(version);
+            runs=all.Where(x=>x.Version==version).ToArray();
+            Pick();
+            ready=true;
+        }catch{report=null;failed=true;message="Test arşivi okunamadı.";}
+    }
+    void Choose(string id){scope=id;Pick();}
+    void Pick(){
+        selected=scope=="all"?"A01":scope;
+        result=evidence="";
+        reportId=Latest(selected)?.Id??Guid.Empty;
+        RefreshReport();
+    }
+    void RefreshReport(){
+        message=null;
+        report=History.FirstOrDefault(x=>x.Id==reportId);
+        attached=report!=null && Store.Tests.Attached(report.Id);
+        pdf=report==null?"":"data:application/pdf;base64,"+Convert.ToBase64String(PanelPdf.Create(report));
+    }
+    async Task Execute(Action<string> action,string success){
+        if(busy||!ready)return;
+        busy=true;
+        try{
+            var user=(await Auth.GetAuthenticationStateAsync()).User;
+            var actor=user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if(!user.HasClaim("permission","platform.admin")||string.IsNullOrWhiteSpace(actor))
+                throw new UnauthorizedAccessException();
+            action(actor);
+            Load();
+            if(ready){failed=false;message=success;}
+        }catch{failed=true;message="İşlem kaydedilemedi. Oturumu ve test arşivini kontrol edin.";}
+        finally{busy=false;}
+    }
+    Task Run()=>version!=PanelChecks.Version?Task.CompletedTask:
+        Execute(actor=>Store.Tests.Save(Runner.Run(scope,actor)),"Kontrol sonuçları kaydedildi. PDF raporu hazır.");
+    Task Save()=>Execute(actor=>Store.Append(version,selected,result,evidence,actor,Manual(selected)?.Id),"Harici değerlendirme kaydedildi.");
+    private async Task DownloadZip(PanelRun? single)
+    {
+        if (busy || !ready || runs.Length==0) return;
+        busy=true;
+        message=null;
+        try
+        {
+            var user=(await Auth.GetAuthenticationStateAsync()).User;
+            if (!user.HasClaim("permission","platform.admin")) throw new UnauthorizedAccessException();
+            using var stream=new MemoryStream();
+            Store.Tests.ExportZip(stream,version,single is null ? runs : [single]);
+            stream.Position=0;
+            using var reference=new DotNetStreamReference(stream,leaveOpen:true);
+            var name=single is null ? $"OWASP-2025-arsiv-{runs[0].Id:N}" : $"OWASP-2025-test-{single.Id:N}";
+            await JS.InvokeVoidAsync("panelDownloadZip",name+".zip",reference);
+        }
+        catch(Exception)
+        {
+            failed=true;
+            message="ZIP arşivi indirilemedi. Sayfayı yenileyip tekrar deneyin.";
+        }
+        finally { busy=false; }
+    }
+
+    async Task Upload(InputFileChangeEventArgs e){
+        if(report is not {} run || busy)return;
+        busy=true;
+        try{
+            using var ms=new MemoryStream();
+            await using var input=e.File.OpenReadStream(128*1024);
+            await input.CopyToAsync(ms);
+            var user=(await Auth.GetAuthenticationStateAsync()).User;
+            var actor=user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if(!user.HasClaim("permission","platform.admin")||string.IsNullOrWhiteSpace(actor))throw new UnauthorizedAccessException();
+            Store.Tests.Attach(run,ms.ToArray(),actor);
+            RefreshReport();
+            failed=false;message="Rapor arşivlendi.";
+        }catch{failed=true;message="Yükleme başarısız. Seçili testin indirdiğiniz orijinal PDF dosyasını kullanın.";}
+        finally{busy=false;}
+    }
+}

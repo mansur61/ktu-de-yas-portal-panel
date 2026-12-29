@@ -10,6 +10,10 @@ public sealed class PanelInstallationAuthentication(IOptionsMonitor<Authenticati
 {
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        var page = Context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Components.Endpoints.ComponentTypeMetadata>();
+        if (page is null && !Request.Path.StartsWithSegments("/_blazor"))
+            return Task.FromResult(AuthenticateResult.NoResult());
+
         var identity=new ClaimsIdentity(new[]{new Claim(ClaimTypes.NameIdentifier,"panel-installation"),new Claim(ClaimTypes.Name,"Yönetim Paneli"),new Claim("permission","platform.admin")},Scheme.Name);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity),Scheme.Name)));
     }

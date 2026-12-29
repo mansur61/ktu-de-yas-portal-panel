@@ -1,0 +1,75 @@
+@using KtuDeYasPortal.Panel.Infrastructure.Persistence
+
+@if (_action is not null)
+{
+    <div class="modal d-block bg-dark bg-opacity-50" style="z-index:2000" role="dialog" aria-modal="true" aria-label="İşlem onayı">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content p-4">
+                <h5>@_title</h5>
+                <p>İşlem ve gerekçe panel kurulum hesabıyla kaydedilir.</p>
+                <label>İşlem gerekçesi<textarea maxlength="500" class="form-control mb-2" @bind="_reason"></textarea></label>
+                @if (_silence)
+                {
+                    <p>Bu kuralın e-posta, SMS, push ve webhook bildirimleri için geçerlidir. Alarm kaydı ve ekrandaki uyarılar devam eder. Yalnızca kurulu kanallar etkilenir.</p>
+                    <select class="form-select mb-2" aria-label="Susturma süresi" @bind="_minutes">
+                        <option value="15">15 dakika</option><option value="30">30 dakika</option>
+                        <option value="60">1 saat</option><option value="0">Bildirimleri yeniden aç</option>
+                    </select>
+                }
+                @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
+                <div class="d-flex justify-content-end gap-2">
+                    <button class="btn btn-secondary" disabled="@_busy" @onclick="Cancel">İptal</button>
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="ConfirmAsync">Onayla</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _title = "", _reason = "";
+    private bool _busy, _silence;
+    private int _minutes;
+    private string? _error;
+    private Func<AlarmApprovalData, Task>? _action;
+
+    public void Open(string title, Func<AlarmApprovalData, Task> action, bool silence = false)
+    {
+        if (_busy) return;
+        _title = title;
+        _action = action;
+        _silence = silence;
+        _minutes = 15;
+        _reason = "";
+        _error = null;
+        StateHasChanged();
+    }
+
+    private void Cancel()
+    {
+        _reason = "";
+        _action = null;
+    }
+
+    private async Task ConfirmAsync()
+    {
+        if (_busy || _action is null) return;
+        if (string.IsNullOrWhiteSpace(_reason))
+        {
+            _error = "İşlem gerekçesi zorunludur.";
+            return;
+        }
+        _busy = true;
+        try
+        {
+            await _action(new AlarmApprovalData(_reason.Trim(), _minutes));
+            Cancel();
+        }
+        catch (HttpRequestException ex) when (_silence && ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable)
+        {
+            _error = "Bildirim denetimi kullanılamıyor. Susturma durumunu listeden kontrol edin.";
+        }
+        catch { _error = "İşlem doğrulanamadı. Tekrar denemeden önce kayıtları kontrol edin."; }
+        finally { _busy = false; }
+    }
+}

@@ -8,6 +8,12 @@ namespace KtuDeYasPortal.Panel.Infrastructure.Persistence;
 /// alert-config-service /api/alert-rules endpoint'lerine HTTP üzerinden erişim.
 /// Panel doğrudan DB'ye bağlanmaz.
 /// </summary>
+public sealed class AlarmApprovalData(string reason, int minutes)
+{
+    public string Reason => reason;
+    public int Minutes => minutes;
+}
+
 public class AlertRuleHttpRepository
 {
     private readonly HttpClient _http;
@@ -28,35 +34,36 @@ public class AlertRuleHttpRepository
         return result ?? [];
     }
 
-    public async Task<AlertRuleDto?> CreateAsync(AlertRuleDto dto, CancellationToken ct = default)
+    public async Task<Dictionary<Guid, DateTime>> SilencesAsync() =>
+        await _http.GetFromJsonAsync<Dictionary<Guid, DateTime>>("api/alert-rules/silences") ?? [];
+
+    public Task SaveAsync(Guid? id, AlertRuleDto dto, AlarmApprovalData approval)
     {
-        var resp = await _http.PostAsJsonAsync("api/alert-rules", dto, ct);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadFromJsonAsync<AlertRuleDto>(_json, ct);
+        dto.Reason = approval.Reason;
+        return SendAsync(id.HasValue ? HttpMethod.Put : HttpMethod.Post,
+            id.HasValue ? $"api/alert-rules/{id}" : "api/alert-rules", dto);
     }
 
-    public async Task<AlertRuleDto?> UpdateAsync(Guid id, AlertRuleDto dto, CancellationToken ct = default)
-    {
-        var resp = await _http.PutAsJsonAsync($"api/alert-rules/{id}", dto, ct);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadFromJsonAsync<AlertRuleDto>(_json, ct);
-    }
+    public Task DeleteAsync(Guid id, AlarmApprovalData approval) =>
+        SendAsync(HttpMethod.Delete, $"api/alert-rules/{id}", new { approval.Reason });
 
-    public async Task ToggleAsync(Guid id, CancellationToken ct = default)
-    {
-        var resp = await _http.PatchAsync($"api/alert-rules/{id}/toggle", null, ct);
-        resp.EnsureSuccessStatusCode();
-    }
+    public Task SilenceAsync(Guid id, AlarmApprovalData approval) =>
+        SendAsync(HttpMethod.Post, $"api/alert-rules/{id}/silence", new { approval.Reason, approval.Minutes });
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public Task CloseAsync(Guid id, AlarmApprovalData approval) =>
+        SendAsync(HttpMethod.Post, $"api/anomaly-events/{id}/close", new { note = approval.Reason });
+
+    private async Task SendAsync(HttpMethod method, string path, object body)
     {
-        var resp = await _http.DeleteAsync($"api/alert-rules/{id}", ct);
-        resp.EnsureSuccessStatusCode();
+        using var request = new HttpRequestMessage(method, new Uri(_http.BaseAddress!, path)) { Content = JsonContent.Create(body) };
+        using var response = await _http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
     }
 }
 
 public class AlertRuleDto
 {
+    public string? Reason { get; set; }
     public DeYas.Contracts.SensorAlarmGroup? SensorGroup { get; set; }
     public Guid? StructureId { get; set; }
     public string? SensorType { get; set; }

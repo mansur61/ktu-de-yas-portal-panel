@@ -19,6 +19,7 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
             ["NODERED_IMAGE"] = "ktu-nodered",
             ["EDGE_LAYER_IMAGE"] = "ktu-edge-layer",
             ["ALERT_EVALUATOR_IMAGE"] = "ktu-alert-evaluator-worker",
+            ["AUTH_IMAGE"] = "ktu-auth-service",
             ["TIMESERIES_IMAGE"] = "ktu-timeseries-service",
             ["FIELD_HEALTH_IMAGE"] = "ktu-field-health",
             ["SAHA_BRIDGE_IMAGE"] = "ktu-saha-bridge",
@@ -33,7 +34,7 @@ public sealed class DockerHubDeploymentImageResolver(IHttpClientFactory clients)
     public async Task<Result> ResolveLatestAsync(bool includeSharedServices = true, CancellationToken cancellationToken = default)
     {
         var repositories = ImageRepositories.Where(image => includeSharedServices || image.Key is not
-            ("SENSOR_INGESTION_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE")).ToArray();
+            ("AUTH_IMAGE" or "SENSOR_INGESTION_IMAGE" or "TIMESERIES_IMAGE" or "ALERT_EVALUATOR_IMAGE")).ToArray();
         try
         {
             var resolutions = await Task.WhenAll(repositories.Select(async image =>

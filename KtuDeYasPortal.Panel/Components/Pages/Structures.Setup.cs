@@ -116,14 +116,11 @@ public partial class Structures
             _newNodeRedUrl = structure.NodeRedUrl ?? "";
             _newEdgeApiUrl = structure.EdgeApiUrl ?? "";
             _newEdgeConfigJson = structure.EdgeConfigJson ?? EdgeConfigTemplate;
-            if (!string.IsNullOrWhiteSpace(structure.SiteEnvironmentJson))
-            {
-                var values = JsonSerializer.Deserialize<Dictionary<string, string?>>(StripDeploymentSecrets(structure.SiteEnvironmentJson));
-                foreach (var entry in values ?? []) _siteEnvironment[entry.Key] = entry.Value;
-            }
+            RestoreSiteEnvironment(structure.SiteEnvironmentJson);
             _cameraSettings = CameraDeploymentSettings.FromJson(GetEnv(CameraDeploymentSettings.StorageKey));
             var mode = GetEnv("DEYAS_BRIDGE_SOURCE_MODE");
-            _sourceMqtt = !string.IsNullOrWhiteSpace(GetEnv("DEYAS_BRIDGE_SOURCE_MQTT_HOST")) && mode is "mqtt" or "both" or "all";
+            _sourceMqtt = (mode is "mqtt" or "both" or "all") &&
+                (MqttConnections().Count > 0 || !string.IsNullOrWhiteSpace(GetEnv("DEYAS_BRIDGE_SOURCE_MQTT_HOST")));
             _sourceTcp = mode is "tcp" or "all";
             using (var sources = JsonDocument.Parse(string.IsNullOrWhiteSpace(GetEnv("DEYAS_BRIDGE_UDP_SOURCES")) ? "[]" : GetEnv("DEYAS_BRIDGE_UDP_SOURCES")))
             {
@@ -154,11 +151,7 @@ public partial class Structures
                 ImagePositionX = s.ImagePositionX, ImagePositionY = s.ImagePositionY
             }).ToList();
             _sourceTcp |= HasTcpSensor;
-            _samePcDeployment = string.Equals(GetEnv("DEYAS_SETUP_SHARED_INFRA_READY"), "true", StringComparison.OrdinalIgnoreCase);
-            _samePcProjectName = string.IsNullOrWhiteSpace(GetEnv("DEYAS_SETUP_PROJECT_NAME")) ? "saha-a" : GetEnv("DEYAS_SETUP_PROJECT_NAME");
-            if (int.TryParse(GetEnv("EDGE_API_HOST_PORT"), out var edgePort)) _samePcEdgePort = edgePort;
-            if (int.TryParse(GetEnv("NODERED_HOST_PORT"), out var nodeRedPort)) _samePcNodeRedPort = nodeRedPort;
-            if (int.TryParse(GetEnv("PORTAL_HOST_PORT"), out var portalPort)) _samePcPortalPort = portalPort;
+            RestoreDeployment();
             var sourceLabels = GetEnv("DEYAS_SETUP_UDP_LABELS");
             if (!string.IsNullOrWhiteSpace(sourceLabels)) {
                 var labels = JsonSerializer.Deserialize<List<FriendlyUdpSource>>(sourceLabels) ?? [];
@@ -228,10 +221,16 @@ public partial class Structures
     private int _packageSection = 1;
     private bool ValidatePackageInputs()
     {
-        var hostPorts = new[] { _samePcEdgePort, _samePcNodeRedPort, _samePcPortalPort };
-        if (!System.Text.RegularExpressions.Regex.IsMatch(_samePcProjectName, "^[a-z0-9][a-z0-9_-]*$")
-            || hostPorts.Any(port => port is < 1024 or > 65535) || hostPorts.Distinct().Count() != hostPorts.Length) {
-            _packageSection = 1; _saveError = "Kurulumun kısa adını küçük harf, sayı veya tireyle yazın. Edge, Node-RED ve saha portalı portları 1024–65535 arasında ve birbirinden farklı olmalı."; return false;
+        if (!ValidateDeployment()) { _packageSection = 1; return false; }
+        foreach (var key in new[] { "FIELD_AUTH_API_BASE_URL", "FIELD_PORTAL_TIMESERIES_API_BASE_URL" })
+        {
+            var value = GetEnv(key);
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https") ||
+                endpoint.UserInfo.Length != 0 || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0 || value.Any(char.IsControl))
+            {
+                _packageSection = 2; _saveError = "Portal için geçerli bir HTTP veya HTTPS adresi girin ya da merkez için boş bırakın."; return false;
+            }
         }
         foreach (var key in new[] { "CENTRAL_AUTH_API_BASE_URL", "CENTRAL_TIMESERIES_API_BASE_URL" })
             if (!Uri.TryCreate(GetEnv(key), UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https")) {
@@ -391,14 +390,28 @@ public partial class Structures
         }
     }
 
+    private void RestoreSiteEnvironment(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return;
+        var values = JsonSerializer.Deserialize<Dictionary<string, string?>>(StripDeploymentSecrets(json));
+        foreach (var entry in values ?? []) _siteEnvironment[entry.Key] = entry.Value;
+    }
+
+    private bool HasMixedPortalEndpoints =>
+        string.IsNullOrWhiteSpace(GetEnv("FIELD_AUTH_API_BASE_URL")) !=
+        string.IsNullOrWhiteSpace(GetEnv("FIELD_PORTAL_TIMESERIES_API_BASE_URL"));
+
     private string BuildFriendlyInstallGuide()
     {
-        var command = $"docker compose -p {_samePcProjectName} -f docker-compose.structure.yml";
+        const string command = "docker compose -f docker-compose.structure.yml";
         return $"""
 # Önce bu dosyayı okuyun
 
 Baraj: {_setupName}
 Baraj kimliği: {_createdStructureId}
+Compose projesi: {ProjectName}
+Edge portu: {_samePcEdgePort}
+Node-RED portu: {_samePcNodeRedPort}
 
 ## 1. Dosyaları saha bilgisayarına götürün
 
@@ -410,12 +423,23 @@ Mevcut kurulum güncelleniyorsa mevcut .env, kamera dosyası, veri klasörleri v
 Merkez ve cihaz adresleri bu bilgisayardan erişilebilir olmalıdır. Docker ile tam saha kurulumu yapılacaksa Docker çalışır durumda olmalıdır. Docker desteklenmeyen Linux cihazda yalnız kamera köprüsü çalıştırılacaksa systemd kılavuzunu kullanın; bu yöntem saha Compose servislerini veya ivmeölçer pipeline'ını başlatmaz. .env dosyasında DEYAS_JWT_SIGNING_KEY merkezle aynı olmalı; boşsa kurulum sorumlusu doldurmalıdır.
 Bu dosya parola içermez; .env erişim bilgileri içerir, paketi yalnız kurulum sorumlusuyla paylaşın.
 
+### Bu yapının saha portalı
+
+- Portal portu `{_samePcPortalPort}`
+- Auth kaynağı `{(string.IsNullOrWhiteSpace(GetEnv("FIELD_AUTH_API_BASE_URL")) ? "CENTRAL_AUTH_API_BASE_URL" : "FIELD_AUTH_API_BASE_URL")}`
+- Ölçüm kaynağı `{(string.IsNullOrWhiteSpace(GetEnv("FIELD_PORTAL_TIMESERIES_API_BASE_URL")) ? "CENTRAL_TIMESERIES_API_BASE_URL" : "FIELD_PORTAL_TIMESERIES_API_BASE_URL")}`
+
+{(HasMixedPortalEndpoints ? "Yalnız bir saha adresi girildi. Ölçüm servisi aynı kullanıcı ve yapı yetkilerini doğrulayamıyorsa HTTP 403 dönebilir." : "")}
+İki saha adresi boşsa portal merkeze bağlanır. Dolu adresler kendi merkez adreslerinden önce kullanılır. Bağlantı kesilince otomatik geçiş yapılmaz.
+Ortak Auth ve Timeseries ilk ZIP ile bir kez kurulur. Yerel hesap ve izinler merkezden otomatik aktarılmaz. Yerel Timeseries kullanıyorsanız ortak kurulumdaki Auth adresi ve JWT ayarlarıyla uyumu kontrol edin.
+Ek yapı paketi ortak servislerin ayarlarını değiştirmez. ZIP, veritabanı yedeği veya merkez veritabanına uygulanacak migration komutları içermez.
+
 ## 3. Docker ile kurulumu başlatın
 
 Docker ile tam saha kurulumu yapıyorsanız paket klasöründe terminal açın. Yeni kurulumda:
 
 ```sh
-{(!_samePcDeployment ? "# Bu bilgisayarda ortak altyapı ilk kez kuruluyor:\ndocker compose -p deyas-shared -f docker-compose.shared-services.yml config --quiet\ndocker compose -p deyas-shared -f docker-compose.shared-services.yml pull\ndocker compose -p deyas-shared -f docker-compose.shared-services.yml up -d\n\n# Bu yapı için:\n" : "")}{command} config --quiet
+{(!_samePcDeployment ? "# Bu bilgisayarda ortak altyapı ilk kez kuruluyor:\ndocker compose -f docker-compose.shared-services.yml config --quiet\ndocker compose -f docker-compose.shared-services.yml pull\ndocker compose -f docker-compose.shared-services.yml up -d\n\n# Bu yapı için:\n" : "")}{command} config --quiet
 {command} pull
 {command} up -d
 {command} ps
@@ -427,7 +451,7 @@ Docker kullanmayan kamera bilgisayarında ZIP içindeki dockerless-camera/ klas�
 
 ## 4. Veri geldiğini doğrulayın
 
-Panelde Bağlantı ve kurulum kontrolü ekranını açın. Barajı seçin; cihaz bağlantısını ve örnek veriyi kontrol edin. Ardından baraj kartındaki Veri toplamayı başlat ve Merkeze ilet işlemlerini kullanın.
+Panelde Bağlantı ve kurulum kontrolü ekranını açın. Barajı seçin; cihaz bağlantısını ve örnek veriyi kontrol edin. Baraj kartında veri toplamayı başlatın. Yalnız canlı izleme için Merkezden izle seçeneğini açın ve Merkezde tut seçeneğini kapalı bırakın.
 Portalda Ölçümler ve grafikler / Kameralar ve kayıtlar ekranlarında gerçek ölçüm ve çekim zamanını kontrol edin. Veri yoksa barajın uygun durumda olduğu varsayılmaz.
 
 Kamera varsa KAMERA_KURULUM.txt dosyasını da okuyun. Docker kullanılamayan sahalarda dockerless-camera/DOCKER_DISI_KAMERA_KURULUMU.md kılavuzundaki işletim sisteminize uygun adımı izleyin. Canlı izleme için merkezde MediaMTX, HTTPS ve WebRTC ICE erişimi ayrıca hazırlanmalıdır; infra/compose/center-deployment/LIVE_CAMERA.md dosyasına bakın.

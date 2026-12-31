@@ -1,0 +1,93 @@
+@using DeYas.Contracts.Authorization
+@inject TransferTargetStore Store
+@inject PanelAccess Access
+
+<div class="modal-backdrop fade show"></div>
+<div class="modal d-block" role="dialog" aria-modal="true" aria-labelledby="transfer-title" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="transfer-title">@Name · Aktarım hedefleri</h5>
+                <button class="btn-close" aria-label="Kapat" @onclick="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted">Buraya eklenen adresler yalnızca merkez panelinde saklanır. Kayıt ve canlı izleme ayarları değişmez.</p>
+                @foreach (var target in rows)
+                {
+                    <div class="d-flex gap-2 align-items-center flex-wrap border-bottom py-2" @key="target.Id">
+                        <div class="me-auto text-break">
+                            <strong>@target.Name</strong> <span class="badge text-bg-secondary">@target.Kind</span>
+                            <div>@target.Host · @target.Port · Aktarım kapalı</div>
+                        </div>
+                        @if (confirm == target)
+                        {
+                            <button class="btn btn-sm btn-danger" @onclick="() => Save(target, null)">Listeden sil</button>
+                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => confirm = null">Vazgeç</button>
+                        }
+                        else
+                        {
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => Edit(target)">Düzenle</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => confirm = target">Sil</button>
+                        }
+                    </div>
+                }
+                <h6 class="mt-4">@(edit == null ? "Yeni hedef" : "Hedefi düzenle")</h6>
+                <div class="row g-2">
+                    <label class="col-sm-3">Tür
+                        <select class="form-select" @bind="kind"><option>Alternatif</option><option>Yedek</option></select>
+                    </label>
+                    <label class="col-sm-3">Ad (isteğe bağlı)<input class="form-control" maxlength="80" @bind="label" placeholder="@kind" /></label>
+                    <label class="col-sm-4">IP veya bilgisayar adı<input class="form-control" @bind="host" maxlength="253" /></label>
+                    <label class="col-sm-2">MQTT portu<input type="number" class="form-control" @bind="port" min="1" max="65535" /></label>
+                </div>
+                @if (error != null) { <div role="alert" class="alert alert-warning mt-2">@error</div> }
+            </div>
+            <div class="modal-footer">
+                @if (edit != null) { <button class="btn btn-outline-secondary" @onclick="() => Edit(null)">Vazgeç</button> }
+                <button class="btn btn-primary" disabled="@(string.IsNullOrWhiteSpace(host) || busy)"
+                    @onclick="() => Save(edit, new TransferTarget(Guid.Empty, label, host, port, kind))">
+                    @(edit == null ? "Hedef ekle" : "Kaydet")
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public Guid Site { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public EventCallback Close { get; set; }
+    private TransferTarget[] rows = [];
+    private TransferTarget? edit, confirm;
+    private string label = "", host = "", kind = "Alternatif";
+    private string? error;
+    private int port = 1883;
+    private bool busy;
+    protected override Task OnInitializedAsync() => Save(null, null);
+    private void Edit(TransferTarget? row)
+    {
+        edit = row;
+        confirm = null;
+        error = null;
+        label = row?.Name ?? "";
+        host = row?.Host ?? "";
+        port = row?.Port ?? 1883;
+        kind = row?.Kind ?? "Alternatif";
+    }
+    private async Task Save(TransferTarget? before, TransferTarget? after)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            var access = await Access.GetAsync(BarajPermissions.Manage, PortalMenuPermissions.Structures);
+            if (!access.IsAdmin && !access.StructureIds.Contains(Site)) { error = "Yönetim yetkisi gerekli."; return; }
+            rows = before == null && after == null ? Store.Read(Site) : Store.Update(Site, before, after);
+            Edit(null);
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { error = "Hedef dosyası okunamadı veya kaydedilemedi. Panel veri klasörünü kontrol edin."; }
+        finally { busy = false; }
+    }
+}

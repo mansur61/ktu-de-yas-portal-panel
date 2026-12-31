@@ -36,6 +36,7 @@ builder.Services.AddAuthentication("panel-installation")
 builder.Services.AddSingleton<PanelChecks>();
 builder.Services.AddSingleton<DockerVersions>();
 builder.Services.AddSingleton(new SecurityReviewStore(Path.Combine(builder.Configuration["DataProtection:KeysPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "data-protection-keys"), "security-reviews")));
+builder.Services.AddSingleton(new TransferTargetStore(Path.Combine(builder.Configuration["DataProtection:KeysPath"] ?? Path.Combine(builder.Environment.ContentRootPath, "data-protection-keys"), "transfer-targets")));
 builder.Services.AddHttpClient("docker-hub", c =>
 {
     c.BaseAddress = new Uri("https://hub.docker.com/");

@@ -23,6 +23,18 @@ Check(MonitoringOperations.Permissions(["engineer"]).Contains("alarms.threshold"
 Check(!MonitoringOperations.Permissions(MonitoringOperations.All).Contains("platform.admin"),"no implicit admin");
 var dir=Directory.CreateTempSubdirectory();
 try{
+    var book = new TransferTargetStore(Path.Combine(dir.FullName, "targets"));
+    var site = Guid.NewGuid();
+    var first = book.Update(site, null, new(Guid.Empty, "", "pc1.local", 1883, "Alternatif")).Single();
+    var both = book.Update(site, null, new(Guid.Empty, "İkinci arşiv", "100.76.134.39", 1883, "Yedek"));
+    Check(first.Name == "Alternatif" && both.Length == 2 && book.Read(Guid.NewGuid()).Length == 0, "Targets isolated by structure");
+    try { book.Update(site, null, first with {Host="PC1.local."}); throw new Exception("duplicate"); }
+    catch (ArgumentException) { Check(true,"Duplicate address rejected"); }
+    var updated = book.Update(site, first, first with {Name="Saha 1"}).Single(t => t.Id == first.Id);
+    try { book.Update(site, first, null); throw new Exception("stale"); }
+    catch (ArgumentException) { Check(true,"Stale target deletion rejected"); }
+    book.Update(site, updated, null);
+    Check(new TransferTargetStore(Path.Combine(dir.FullName, "targets")).Read(site).Single().Kind == "Yedek", "Targets persist");
     var store=new SecurityReviewStore(dir.FullName);
     var services=new ServiceCollection();
     services.AddLogging();

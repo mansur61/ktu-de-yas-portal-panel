@@ -290,6 +290,11 @@
                                     Label="@(!known ? "Yerel akış durumu okunamadı" : !running ? $"{s.Name} için canlı akış kapalı. Önce yerel akışı başlatın." : s.PortalLiveEnabled switch { true => $"{s.Name} için canlı akışı kapat", false => $"{s.Name} için canlı akışı aç", null => $"{s.Name} için canlı akış durumu okunamadı" })"
                                     Disabled="@(!running || busy || !s.PortalLiveEnabled.HasValue || _savingPortalLive.Contains(s.Id))"
                                     OnClick="() => SetPortalLiveAsync(s)" />
+                                @if (CanManageStructure(s.Id))
+                                {
+                                    <IconActionButton Icon="bi-hdd-network" Label="Aktarım hedefleri" Tone="neutral"
+                                        OnClick="() => _targetSite = (s.Id, s.Name)" />
+                                }
                                 <IconActionButton Icon="bi-file-earmark-zip" Label="Saha ZIP’ini indir" Tone="neutral" OnClick="() => DownloadSavedPackageAsync(s.Id)" />
                             </div>
                         </div>
@@ -298,6 +303,15 @@
         </div>
     }
 </div>
+}
+
+@if (_targetSite is { } selectedSite)
+{
+    <TransferTargets @key="selectedSite.Id" Site="@selectedSite.Id" Name="@selectedSite.Name" Close="() => _targetSite = null" />
+}
+
+@code {
+    private (Guid Id, string Name)? _targetSite;
 }
 
 @* ══════════════════════════════════════════════════════════════════
@@ -647,13 +661,13 @@
                             @if (_packageDownloaded) { <div class="alert alert-success">ZIP tarayıcıya gönderildi. Saha kurulumu ve veri gelişi kurulum sonrasında kontrol edilir.</div> }
                             <div class="dy-package-step"><button class="dy-package-toggle" @onclick="() => _packageSection = 1" aria-expanded="@(_packageSection == 1)"><span>1</span><strong>Saha altyapısı</strong><small>@(_samePcDeployment ? "Mevcut ortak altyapıya bağlanır" : "Ortak altyapıyı ilk kez kurar")</small></button><div class="p-3" hidden="@(_packageSection != 1)"><p>Bu bilgisayarda ortak servisler ilk kez kurulacaksa seçenek kapalı kalır; ZIP ortak altyapı ile bu yapının dosyasını içerir. Ortak servisler zaten çalışıyorsa açın; ZIP yalnız bu yapının dosyasını içerir.</p>
                             <div class="form-check form-switch mb-3">
-                                <input class="form-check-input" type="checkbox" @bind="_samePcDeployment" id="samePcDeployment" />
-                                <label class="form-check-label fw-semibold" for="samePcDeployment">Ortak saha altyapısı</label>
+                                <input class="form-check-input" type="checkbox" @bind="_samePcDeployment" @bind:after="SuggestAdditionalPorts" id="samePcDeployment" />
+                                <label class="form-check-label fw-semibold" for="samePcDeployment">Bu bilgisayarda ortak servisler zaten kurulu</label>
                             </div>
                             <div class="border rounded p-3 mb-3 bg-light">
                                     <div class="small text-success fw-semibold mb-2">@(_samePcDeployment ? "ZIP yalnız bu yapının docker-compose.structure.yml dosyasını içerir. EMQX, ölçüm aktarım servisi, Kafka, TimescaleDB ve Timeseries API çalışmaya devam eder." : "ZIP docker-compose.shared-services.yml ile yalnız bu yapının docker-compose.structure.yml dosyasını içerir. Ortak servisler bu ilk yapı ile bir kez başlatılır.")</div>
                                     <div class="row g-2">
-                                        <div class="col-md-4"><label class="form-label small">Bu kurulumun kısa adı</label><input class="form-control form-control-sm" @bind="_samePcProjectName" placeholder="saha-a" /><div class="form-text">İkinci ZIP'te farklı olmalı: <code>saha-b</code>.</div></div>
+                                        <div class="col-md-4"><label class="form-label small">Bu kurulumun kısa adı</label><input class="form-control form-control-sm" @bind="_samePcProjectName" placeholder="@DefaultProjectName" /><div class="form-text">Compose proje adı <code>@ProjectName</code>. Güncellerken mevcut adı koruyun.</div></div>
                                         <div class="col-md-4"><label class="form-label small">Edge API host portu</label><input class="form-control form-control-sm" type="number" @bind="_samePcEdgePort" min="1024" max="65535" /><div class="form-text">Mevcut: <code>5080</code>. İkinci örnek: <code>5081</code>.</div></div>
                                         <div class="col-md-4"><label class="form-label small">Node-RED host portu</label><input class="form-control form-control-sm" type="number" @bind="_samePcNodeRedPort" min="1024" max="65535" /><div class="form-text">Mevcut: <code>1880</code>. İkinci örnek: <code>1881</code>.</div></div>
                                         <div class="col-md-4"><label class="form-label small">Saha portalı host portu</label><input class="form-control form-control-sm" type="number" @bind="_samePcPortalPort" min="1024" max="65535" /><div class="form-text">Mevcut: <code>5050</code>. İkinci örnek: <code>5051</code>.</div></div>
@@ -662,12 +676,46 @@
                             </div>
                             <button class="btn btn-primary" @onclick="() => _packageSection = 2">Devam: merkez bağlantısı →</button></div></div>
                             <div class="dy-package-step"><button class="dy-package-toggle" @onclick="() => _packageSection = 2" aria-expanded="@(_packageSection == 2)"><span>2</span><strong>Merkeze nasıl bağlanacak?</strong><small>Önceden tanımlı merkez adresleri</small></button><div class="p-3" hidden="@(_packageSection != 2)"><p>Merkez adresleri hazır gelir. Kurulum sorumlusu farklı adres verdiyse değiştirin. Sensör kaynaklarını önceki adımda tanımladınız.</p><div class="row g-3">
-                            @foreach (var key in new[] { "CENTRAL_AUTH_API_BASE_URL", "CENTRAL_TIMESERIES_API_BASE_URL", "CENTRAL_MQTT_HOST" }) { <div class="col-md-6"><label class="form-label">@(key == "CENTRAL_AUTH_API_BASE_URL" ? "Merkez giriş hizmeti" : key == "CENTRAL_TIMESERIES_API_BASE_URL" ? "Merkez ölçüm hizmeti" : "Merkez veri iletim adresi")</label><input class="form-control" value="@GetEnv(key)" @onchange="e => SetEnv(key, e.Value?.ToString())" /></div> }
+                            @foreach (var key in new[] { "FIELD_AUTH_API_BASE_URL", "FIELD_PORTAL_TIMESERIES_API_BASE_URL" })
+                            {
+                                <div class="col-md-6">
+                                    <label class="form-label">@(key == "FIELD_AUTH_API_BASE_URL" ? "Saha Auth adresi" : "Portal ve Edge ölçüm adresi")</label>
+                                    <input class="form-control" placeholder="@(key == "FIELD_AUTH_API_BASE_URL" ? "Boşsa merkez Auth" : "Boşsa merkez Timeseries")" value="@GetEnv(key)" @onchange="e => SetEnv(key, e.Value?.ToString()?.Trim())" />
+                                </div>
+                            }
+                            <div class="col-12 form-text">
+                                İki saha adresi de boşsa portal ve Edge merkez hizmetlerini kullanır.
+                                Yerel bağlantı için Auth alanına <code>http://auth-service:5100</code>, ölçüm alanına <code>http://timeseries-service:5000</code> yazın.
+                                @if (HasMixedPortalEndpoints)
+                                {
+                                    <div class="alert alert-warning mt-2" role="status">Yalnız bir saha adresi girildi. Ölçüm servisinin aynı kullanıcı ve yapı yetkilerini doğrulayabildiğini kontrol edin. Aksi halde ölçümler için HTTP 403 alabilirsiniz.</div>
+                                }
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label" for="central-host">Merkez IP veya DNS adı</label>
+                                <input id="central-host" class="form-control" value="@CentralHost" @onchange="e => SetCentralHost(e.Value?.ToString())" />
+                                <div class="form-text">Aynı sunucudaki hizmetler birlikte güncellenir. Ayrı sunuculardaki adresler korunur.</div>
+                            </div>
+                            <details class="dy-technical"><summary>Hizmete özel merkez adresleri</summary>
+                                <div class="row g-3">
+                                    @foreach (var field in SiteEnvironmentFields.Where(f => f.Key is "CENTRAL_AUTH_API_BASE_URL" or "CENTRAL_TIMESERIES_API_BASE_URL" or "CENTRAL_MQTT_HOST"))
+                                    {
+                                        <div class="col-md-6"><label class="form-label">@field.Label</label>
+                                            <input class="form-control" value="@GetEnv(field.Key)" @onchange="e => SetEnv(field.Key, e.Value?.ToString()?.Trim())" />
+                                        </div>
+                                    }
+                                </div>
+                            </details>
                             </div><div class="border rounded p-3 mt-3 bg-light"><div class="row g-3"><div class="col-md-6"><label class="form-label">Saha kontrol adresi <span class="text-danger">*</span></label><input class="form-control" type="url" @bind="_newEdgeApiUrl" placeholder="http://100.116.167.67" /><div class="form-text">Zorunlu. Panelin Çalıştır/Durdur ve merkeze iletim denetimleri için kullanılır. Seçtiğiniz Edge portu (<code>@_samePcEdgePort</code>) ZIP'e otomatik eklenir.</div></div><div class="col-md-6"><label class="form-label">Node-RED izleme adresi</label><input class="form-control" type="url" @bind="_newNodeRedUrl" placeholder="Boş bırakılırsa saha kontrol adresinin hostu kullanılır" /><div class="form-text">İsteğe bağlıdır; boşsa aynı saha hostu ve seçilen Node-RED portu (<code>@_samePcNodeRedPort</code>) kullanılır. Veri aktarım hattını etkilemez.</div></div></div></div><details class="dy-technical"><summary>Kurulum uzmanı için diğer saha ayarları</summary>
                             @foreach (var group in EnvironmentGroups) { <details class="dy-technical"><summary>@group.Label</summary><div class="row g-3">@foreach (var field in SiteEnvironmentFields.Where(f => GetEnvironmentGroup(f.Key) == group.Key && ShouldShowEnvironmentField(f.Key))) { <div class="col-md-6"><label class="form-label">@field.Label</label>@if (IsGeneratedSourceField(field.Key)) { <textarea class="form-control" readonly>@(field.Key == "DEYAS_BRIDGE_TCP_SOURCES" ? BuildTcpSourcesJson() : GetEnv(field.Key))</textarea> } else { <input class="form-control" value="@GetEnv(field.Key)" @onchange="e => SetEnv(field.Key, e.Value?.ToString())" /> }<div class="form-text">@field.Description</div></div> }</div></details> }</details>
                             <button class="btn btn-primary" @onclick="() => _packageSection = 3">Devam: erişim bilgileri →</button></div></div>
                             <div class="dy-package-step"><button class="dy-package-toggle" @onclick="() => _packageSection = 3" aria-expanded="@(_packageSection == 3)"><span>3</span><strong>Kurulum erişim bilgileri</strong><small>Kurulum sorumlusunun dolduracağı alanlar</small></button><div class="p-3" hidden="@(_packageSection != 3)"><p>Bu bilgileri bilmiyorsanız boş bırakabilirsiniz. Kurulum sorumlusu ZIP içindeki erişim dosyasını sahada tamamlayabilir.</p>
                             <label for="package-key" class="form-label">Merkezin kurulum erişim anahtarı (biliyorsanız)</label><input id="package-key" type="password" class="form-control" @bind='_deploymentSecrets["DEYAS_JWT_SIGNING_KEY"]' autocomplete="new-password" /><div class="form-text">Merkezdeki anahtarla aynı olmalı; en az 32 karakter. Bilmiyorsanız kurulum sorumlusu sahada tamamlasın. Yalnız ZIP’e yazılır.</div>
+                            @if (!_samePcDeployment)
+                            {
+                                <label for="field-grafana-key" class="form-label">Saha Timeseries için Grafana API anahtarı (isteğe bağlı)</label>
+                                <input id="field-grafana-key" type="password" class="form-control" autocomplete="new-password" @bind='_deploymentSecrets["GRAFANA_TIMESERIES_API_KEY"]' />
+                            }
                             <details class="dy-technical"><summary>Merkez ek bir bağlantı hesabı istiyorsa</summary><p class="dy-subtle">Standart kurulumda boş bırakılır. Sensör kaynağının hesabı sensör ekleme ekranında girilir.</p><div class="row g-3"><div class="col-md-6"><label class="form-label">Merkez veri iletim kullanıcı adı</label><input class="form-control" @bind='_deploymentSecrets["CENTRAL_MQTT_USERNAME"]' /></div><div class="col-md-6"><label class="form-label">Merkez veri iletim parolası</label><input type="password" class="form-control" @bind='_deploymentSecrets["CENTRAL_MQTT_PASSWORD"]' /></div></div></details><p class="dy-subtle">Yerel hizmet parolaları otomatik oluşturulur. ZIP’i kurulum sorumlusuyla paylaşın.</p>
                             <button class="btn btn-primary" @onclick="() => _packageSection = 4">Devam: kontrol et ve indir →</button></div></div>
                             <div class="dy-package-step"><button class="dy-package-toggle" @onclick="() => _packageSection = 4" aria-expanded="@(_packageSection == 4)"><span>4</span><strong>Kontrol et ve ZIP’i indir</strong><small>@SourceCount kaynak · @_setupName</small></button><div class="p-3" hidden="@(_packageSection != 4)"><p><strong>@_setupName</strong> için @SourceCount kaynak tanımlandı. Kaynak ayarları dosyalara otomatik eklenecek.</p><p>İndirdikten sonra ZIP’i saha bilgisayarında açın ve <strong>ONCE_BUNU_OKUYUN.md</strong> dosyasını okuyun.</p>
@@ -1626,7 +1674,7 @@
     // true: ortak servisler saha bilgisayarında zaten çalışıyor; ZIP yalnız
     // ilgili structure Compose dosyasını içerir.
     private bool             _samePcDeployment;
-    private string           _samePcProjectName = "saha-a";
+    private string           _samePcProjectName = "";
     private int              _samePcEdgePort = 5080;
     private int              _samePcNodeRedPort = 1880;
     private int              _samePcPortalPort = 5050;
@@ -1668,7 +1716,9 @@
         new("SAHA_PIPELINE_RUNTIME_ENABLED", "Pipeline Runtime", "Saha pipeline başlangıç çalışma durumu.", "true"),
         new("SAHA_MEDIA_ENABLED", "Media Pipeline", "Kamera/video pipeline etkinliği.", "true"),
         new("LOCAL_TIMESERIES_API_BASE_URL", "Yerel Timeseries API", "Saha içi servis; Docker servis adı kullanılmalıdır.", "http://timeseries-service:5000"),
-        new("CENTRAL_AUTH_API_BASE_URL", "Merkez Auth API", "Merkez uygulama bilgisayarında çalışan auth-service adresi; saha servisleri yapı yetkilerini buradan doğrular.", "http://100.116.23.112:5100"),
+        new("FIELD_AUTH_API_BASE_URL", "Saha giriş adresi (Portal ve Edge)", "Boşsa merkez Auth kullanılır.", ""),
+        new("FIELD_PORTAL_TIMESERIES_API_BASE_URL", "Saha ölçüm adresi (Portal ve Edge)", "Boşsa merkez Timeseries kullanılır.", ""),
+        new("CENTRAL_AUTH_API_BASE_URL", "Merkez Auth API", "Merkezi hizmetlerin kimlik doğrulama adresi.", "http://100.116.23.112:5100"),
         new("CENTRAL_TIMESERIES_API_BASE_URL", "Merkez Timeseries API", "Commissioning ve merkezi envanter adresi. Tailscale yokken edge-layer retry eder; yerel veri akışı etkilenmez.", "http://100.116.23.112:5000"),
         new("CENTRAL_VIDEO_API_BASE_URL", "Merkez Video API", "Boşsa merkez ölçüm hizmetinin adresi ve 5010 portu kullanılır.", ""),
         new("CENTRAL_ALERT_CONFIG_API_BASE_URL", "Merkez Alarm API", "Boşsa merkez giriş hizmetinin adresi ve 5020 portu kullanılır.", ""),
@@ -1687,6 +1737,7 @@
     {
         ["DEYAS_BRIDGE_SOURCE_MQTT_USERNAME"] = "",
         ["DEYAS_BRIDGE_SOURCE_MQTT_PASSWORD"] = "",
+        ["GRAFANA_TIMESERIES_API_KEY"] = "",
         ["CENTRAL_MQTT_USERNAME"] = "",
         ["CENTRAL_MQTT_PASSWORD"] = "",
         ["DEYAS_JWT_SIGNING_KEY"] = ""
@@ -1732,12 +1783,16 @@
 
     private bool ShouldShowEnvironmentField(string key)
     {
+        if (key is "PORTAL_HOST_PORT" or "FIELD_AUTH_API_BASE_URL" or "FIELD_PORTAL_TIMESERIES_API_BASE_URL" or
+            "CENTRAL_AUTH_API_BASE_URL" or "CENTRAL_TIMESERIES_API_BASE_URL" or "CENTRAL_MQTT_HOST") return false;
         if (key is "DEYAS_BRIDGE_SENSOR_HOST" or "DEYAS_BRIDGE_SENSOR_PORT") return false;
         if (key is "DEYAS_BRIDGE_UDP_SOURCES" or "DEYAS_BRIDGE_UDP_LOCAL_PORT") return IsUdpSourceMode;
         if (key == "DEYAS_BRIDGE_TCP_SOURCES") return IsTcpSourceMode;
         if (key.StartsWith("DEYAS_BRIDGE_SOURCE_MQTT_", StringComparison.Ordinal))
         {
             if (!IsMqttSourceMode) return false;
+            if (GetEnv("DEYAS_BRIDGE_MQTT_SOURCES") is not ("" or "[]"))
+                return key == "DEYAS_BRIDGE_SOURCE_MQTT_SCALAR_SAMPLING_RATE";
             return key is not "DEYAS_BRIDGE_SOURCE_MQTT_SCALAR_SAMPLING_RATE" and not "DEYAS_BRIDGE_SOURCE_MQTT_SCALAR_METRIC" and not "DEYAS_BRIDGE_SOURCE_MQTT_SCALAR_METRICS" || IsScalarMqttMode;
         }
         return true;
@@ -2664,7 +2719,7 @@
         _setupStructureType     = "Dam";
         _cameraSettings         = new();
         _samePcDeployment       = false;
-        _samePcProjectName      = "saha-a";
+        _samePcProjectName      = "";
         _samePcEdgePort         = 5080;
         _samePcNodeRedPort      = 1880;
         _samePcPortalPort       = 5050;
@@ -2874,7 +2929,7 @@
                 SetEnv("SAHA_ENABLED_PIPELINES", "kamera");
             SetEnv("DEYAS_SETUP_UDP_LABELS", System.Text.Json.JsonSerializer.Serialize(_friendlyUdpSources));
             SetEnv("DEYAS_SETUP_SHARED_INFRA_READY", _samePcDeployment ? "true" : "false");
-            SetEnv("DEYAS_SETUP_PROJECT_NAME", _samePcProjectName);
+            SetEnv("DEYAS_SETUP_PROJECT_NAME", ProjectName);
             SetEnv("EDGE_API_HOST_PORT", _samePcEdgePort.ToString());
             SetEnv("NODERED_HOST_PORT", _samePcNodeRedPort.ToString());
             SetEnv("PORTAL_HOST_PORT", _samePcPortalPort.ToString());
@@ -2998,7 +3053,7 @@
         var package = BuildDeploymentPackage(structure, release.Images);
         var base64 = Convert.ToBase64String(package);
         await JS.InvokeVoidAsync("panelDownloadBase64",
-            $"saha-deployment-{_createdStructureId:N}.zip", "application/zip", base64);
+            $"{ProjectName}.zip", "application/zip", base64);
         _packageDownloaded = true;
         _setupNotice = "Kurulum ZIP paketi hazırlandı ve tarayıcıya gönderildi. Sahaya kurulduğu veya veri geldiği henüz doğrulanmadı. Paket içindeki ONCE_BUNU_OKUYUN.md ile devam edin.";
         if (release.UsedTemplate)
@@ -3078,49 +3133,10 @@
         var content = File.ReadAllText(path);
         if (name is "docker-compose.yml" or "docker-compose.structure.yml")
             content = _cameraSettings.ApplyUsbDevices(content);
+        if (name == "docker-compose.structure.yml")
+            content = BuildStructureCompose(content);
         AddPackageEntry(archive, name, content);
     }
-
-    private string BuildSamePcDeploymentGuide() => string.Join(Environment.NewLine,
-    [
-        "# Aynı PC Çoklu Yapı Kurulumu",
-        string.Empty,
-        "Bu paket ortak altyapıya bağlanan tek yapı paketidir. EMQX, Kafka, TimescaleDB ve Timeseries API yalnız bir kez çalışır; her yapı kendi Edge ve Node-RED container'larına sahiptir.",
-        string.Empty,
-        "## Bu paket",
-        string.Empty,
-        $"- Structure ID: `{_createdStructureId}`",
-        $"- Compose project: `{_samePcProjectName}`",
-        $"- Edge API: `http://PC-IP:{_samePcEdgePort}`",
-        $"- Node-RED: `http://PC-IP:{_samePcNodeRedPort}`",
-        $"- Saha portalı: `http://PC-IP:{GetEnv("PORTAL_HOST_PORT")}`",
-        string.Empty,
-        "## Başlatma",
-        string.Empty,
-        "```bash",
-        "# Yalnız ilk yapı ZIP'inden, ortak altyapıyı bir kez başlatın",
-        "docker compose -p deyas-shared -f docker-compose.shared-services.yml config --quiet",
-        "docker compose -p deyas-shared -f docker-compose.shared-services.yml pull",
-        "docker compose -p deyas-shared -f docker-compose.shared-services.yml up -d",
-        "# Bu yapıyı başlatın",
-        $"docker compose -p {_samePcProjectName} -f docker-compose.structure.yml config --quiet",
-        $"docker compose -p {_samePcProjectName} -f docker-compose.structure.yml pull",
-        $"docker compose -p {_samePcProjectName} -f docker-compose.structure.yml up -d",
-        $"docker compose -p {_samePcProjectName} ps",
-        "```",
-        string.Empty,
-        "İkinci yapı için panelden ayrı ZIP alın ve farklı değerler kullanın:",
-        string.Empty,
-        "```text",
-        "Compose project: saha-b",
-        "Edge API portu: 5081",
-        "Node-RED portu: 1881",
-        "Saha portal portu: 5051",
-        "Ortak EMQX/Kafka/DB/API: aynı altyapı, tekrar başlatılmaz",
-        "```",
-        string.Empty,
-        $"Panelde bu yapının `EdgeApiUrl` değeri `http://PC-IP:{_samePcEdgePort}` olmalıdır. Her yapı kendi saha portalını da çalıştırır; Edge, Node-RED ve saha portalı host portları yapılara göre farklı olmalıdır. Aynı image kullanılır; yapı kimliği, config, project, volume/network ayrıdır. Ortak altyapı portları yalnız bir kez kullanılır."
-    ]);
 
     private string? BuildNodeRedPublicUrl() => BuildDeploymentPublicUrl(
         string.IsNullOrWhiteSpace(_newNodeRedUrl) ? _newEdgeApiUrl : _newNodeRedUrl,
@@ -3758,6 +3774,9 @@
             values.Remove("CENTRAL_MQTT_USERNAME");
             values.Remove("CENTRAL_MQTT_PASSWORD");
             values.Remove("DEYAS_JWT_SIGNING_KEY");
+            values.Remove("GRAFANA_TIMESERIES_API_KEY");
+            values.Remove("POSTGRES_PASSWORD");
+            values.Remove("EMQX_DASHBOARD_PASSWORD");
             values.Remove("DEYAS_BRIDGE_MQTT_CREDENTIALS");
             foreach (var key in values.Keys.Where(key => key.StartsWith("DEYAS_SOURCE_", StringComparison.Ordinal)).ToList()) values.Remove(key);
             return System.Text.Json.JsonSerializer.Serialize(values, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
@@ -3809,101 +3828,6 @@
 
                 private string GetEnv(string key) => _siteEnvironment.TryGetValue(key, out var value) ? value ?? string.Empty : string.Empty;
                 private void SetEnv(string key, string? value) => _siteEnvironment[key] = value ?? string.Empty;
-
-                private string BuildSiteEnvironmentEnv(string sensorIdMap, IReadOnlyDictionary<string, string>? deploymentImages = null)
-                {
-                    var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        ["STRUCTURE_ID"] = _createdStructureId.ToString(),
-                        ["STRUCTURE_TYPE"] = _setupStructureType.ToLowerInvariant(),
-                        ["STRUCTURE_SLUG"] = ToStructureSlug(_setupName),
-                        ["STRUCTURE_NAME"] = _setupName.Trim(),
-                        ["DEYAS_BRIDGE_STRUCTURE_ID"] = _createdStructureId.ToString(),
-                        ["DEYAS_BRIDGE_TCP_SOURCES"] = BuildTcpSourcesJson(),
-                        ["DEYAS_BRIDGE_SENSOR_ID_MAP"] = sensorIdMap
-                    };
-
-                    foreach (var field in SiteEnvironmentFields)
-                        values[field.Key] = field.Key == "DEYAS_BRIDGE_TCP_SOURCES" ? BuildTcpSourcesJson() : GetEnv(field.Key);
-
-                    if (deploymentImages is not null)
-                    {
-                        foreach (var (key, image) in deploymentImages)
-                            values[key] = image;
-                    }
-
-                    foreach (var (key, basis, port) in new[] {
-                        ("CENTRAL_VIDEO_API_BASE_URL", "CENTRAL_TIMESERIES_API_BASE_URL", 5010),
-                        ("CENTRAL_ALERT_CONFIG_API_BASE_URL", "CENTRAL_AUTH_API_BASE_URL", 5020),
-                        ("CENTRAL_PANEL_BASE_URL", "CENTRAL_AUTH_API_BASE_URL", 5056),
-                        ("CENTRAL_GRAFANA_BASE_URL", "CENTRAL_TIMESERIES_API_BASE_URL", 3000) })
-                    {
-                        if (string.IsNullOrWhiteSpace(values.GetValueOrDefault(key)))
-                            values[key] = new UriBuilder(GetEnv(basis)) { Port = port, Path = "", Query = "", Fragment = "" }.Uri.GetLeftPart(UriPartial.Authority);
-                    }
-
-                    values["DEYAS_BRIDGE_MQTT_CREDENTIALS"]=System.Text.Json.JsonSerializer.Serialize(MqttConnections().ToDictionary(source=>source.Id,source=>new {username=_deploymentSecrets.GetValueOrDefault(source.UsernameEnv,""),password=_deploymentSecrets.GetValueOrDefault(source.PasswordEnv,"")}),SourceJson);
-                    values["DEYAS_BRIDGE_MQTT_CREDENTIALS"] = "'" + values["DEYAS_BRIDGE_MQTT_CREDENTIALS"] + "'";
-                    foreach (var camera in _cameraSettings.Cameras.Where(camera => camera.SourceType == "rtsp"))
-                        values[camera.SourceEnvironment] = "'" + camera.SourceValue.Replace("'", "\\'") + "'";
-                    foreach (var (key, value) in _deploymentSecrets)
-                        values[key] = value;
-                    foreach (var (key, value) in _localDeploymentSecrets)
-                        values[key] = value;
-
-                    if (!_samePcDeployment)
-                    {
-                        values["EMQX_MQTT_HOST_PORT"] = _samePcMqttPort.ToString();
-                        values["EMQX_DASHBOARD_HOST_PORT"] = _samePcEmqxDashboardPort.ToString();
-                        values["TIMESCALEDB_HOST_PORT"] = _samePcTimescaleDbPort.ToString();
-                        values["TIMESERIES_HOST_PORT"] = _samePcTimeseriesPort.ToString();
-                    }
-                    values["NODERED_HOST_PORT"] = _samePcNodeRedPort.ToString();
-                    values["EDGE_API_HOST_PORT"] = _samePcEdgePort.ToString();
-                    values["PORTAL_HOST_PORT"] = _samePcPortalPort.ToString();
-
-                    var deploymentRoot = Path.Combine(AppContext.BaseDirectory, "DeploymentTemplates", "saha-deployment");
-                    var composeFiles = _samePcDeployment
-                        ? new[] { "docker-compose.structure.yml" }
-                        : new[] { "docker-compose.structure.yml", "docker-compose.shared-services.yml" };
-                    var requiredKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var composeFile in composeFiles)
-                    {
-                        var composePath = Path.Combine(deploymentRoot, composeFile);
-                        foreach (System.Text.RegularExpressions.Match match in
-                                 System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(composePath), @"\$\{([A-Z][A-Z0-9_]*)"))
-                            requiredKeys.Add(match.Groups[1].Value);
-                    }
-                    // Kamera adresleri ayrıca env_file ile saha-media-bridge'e aktarılır.
-                    foreach (var camera in _cameraSettings.Cameras.Where(camera => camera.SourceType == "rtsp"))
-                        requiredKeys.Add(camera.SourceEnvironment);
-
-                    foreach (var key in requiredKeys)
-                        if (_siteEnvironment.TryGetValue(key, out var saved) && saved is not null)
-                            values.TryAdd(key, saved);
-
-                    var templatePath = Path.Combine(deploymentRoot, ".env.template");
-                    var lines = File.ReadAllLines(templatePath).Where(line =>
-                        {
-                            var separator = line.IndexOf('=');
-                            return separator > 0 && requiredKeys.Contains(line[..separator].Trim());
-                        }).ToList();
-                    var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    for (var index = 0; index < lines.Count; index++)
-                    {
-                        var separator = lines[index].IndexOf('=');
-                        if (separator <= 0 || lines[index].TrimStart().StartsWith('#')) continue;
-                        var key = lines[index][..separator].Trim();
-                        emitted.Add(key);
-                        if (!values.TryGetValue(key, out var value)) continue;
-                        lines[index] = $"{key}={value}";
-                    }
-
-                    foreach (var (key, value) in values.Where(pair => requiredKeys.Contains(pair.Key) && !emitted.Contains(pair.Key)))
-                        lines.Add($"{key}={value}");
-
-                    return string.Join(Environment.NewLine, lines) + Environment.NewLine;
-                }
 
                 private string BuildSensorIdMap(IEnumerable<StructureSensor> structureSensors)
                 {
